@@ -14,8 +14,7 @@ export default function CreatorLayout({
   const [pinOpen, setPinOpen] = useState(false);
 
   const { pathname } = useLocation();
-  const showCreatorNav = pathname === "/" || pathname === "/inbox";
-
+  const showCreatorNav = ["/", "/inbox", "/status-card"].includes(pathname);
   return (
     <main className="min-h-screen bg-zinc-950 px-3 py-4 text-white sm:px-5 sm:py-5 lg:px-8">
       <div className="mx-auto w-full max-w-lg md:max-w-xl">

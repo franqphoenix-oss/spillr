@@ -92,10 +92,10 @@ export default function InboxDashboard() {
 
               <button
                 type="button"
-                disabled
-                className="shrink-0 rounded-xl bg-gradient-to-r from-amber-300 to-cyan-400 px-3 py-2 text-xs font-black text-zinc-950 opacity-75"
+                onClick={() => (window.location.href = "/diamond-trial")}
+                className="shrink-0 rounded-xl bg-gradient-to-r from-amber-300 to-cyan-400 px-3 py-2 text-xs font-black text-zinc-950 transition hover:brightness-110"
               >
-                Unlock
+                Explore
               </button>
             </div>
           </div>
@@ -192,21 +192,39 @@ export default function InboxDashboard() {
                   {message.content}
                 </p>
 
-                {/* Compact Diamond clue preview */}
-                <div className="mt-3 flex items-center justify-between gap-2 rounded-xl border border-cyan-400/15 bg-zinc-950/70 px-3 py-2.5">
-                  <div className="flex min-w-0 items-center gap-2">
-                    <LockKeyhole size={14} className="shrink-0 text-cyan-300" />
-                    <div className="min-w-0">
+                {/* Diamond Detective Clues - blurred for Free users */}
+                <div className="relative mt-3 overflow-hidden rounded-xl border border-cyan-400/15 bg-zinc-950/70 px-3 py-2.5">
+                  {/* Clue information stays visible but obscured */}
+                  <div className="pointer-events-none select-none blur-[4px]">
+                    <div className="flex items-center gap-2">
+                      <Eye size={14} className="text-cyan-300" />
                       <p className="text-xs font-bold text-zinc-300">
                         Detective clues
                       </p>
-                      <p className="text-[10px] text-zinc-500">
-                        Typing · Erases · Visits
+                    </div>
+
+                    <div className="mt-2 space-y-1">
+                      <p className="text-[10px] text-zinc-400">
+                        Typing duration: 24 seconds
+                      </p>
+                      <p className="text-[10px] text-zinc-400">
+                        Erased characters: 8
+                      </p>
+                      <p className="text-[10px] text-zinc-400">
+                        Previous visits: 3
                       </p>
                     </div>
                   </div>
 
-                  <DiamondBadge />
+                  {/* Diamond lock overlay */}
+                  <div className="absolute inset-0 flex items-center justify-center bg-zinc-950/35">
+                    <div className="flex items-center gap-1.5 rounded-full border border-cyan-400/20 bg-zinc-900/95 px-3 py-1.5">
+                      <LockKeyhole size={12} className="text-cyan-300" />
+                      <span className="text-[10px] font-black text-cyan-200">
+                        DIAMOND EXCLUSIVE
+                      </span>
+                    </div>
+                  </div>
                 </div>
 
                 <div className="mt-3 flex items-center justify-between border-t border-zinc-800 pt-2">

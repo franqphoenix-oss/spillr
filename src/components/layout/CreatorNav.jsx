@@ -19,7 +19,7 @@ export default function CreatorNav({ activeTab = "create", messageCount = 0 }) {
     },
     {
       id: "card",
-      label: "Status Card",
+      label: "Card",
       icon: Image,
       action: () => navigate("/status-card"),
     },
@@ -28,7 +28,7 @@ export default function CreatorNav({ activeTab = "create", messageCount = 0 }) {
   return (
     <nav
       aria-label="Creator navigation"
-      className="mb-6 grid grid-cols-3 gap-1 rounded-2xl border border-zinc-800 bg-zinc-900/80 p-1.5"
+      className="mb-4 grid grid-cols-3 gap-1 rounded-xl border border-zinc-800 bg-zinc-900/80 p-1"
     >
       {tabs.map((tab) => {
         const Icon = tab.icon;
@@ -40,26 +40,26 @@ export default function CreatorNav({ activeTab = "create", messageCount = 0 }) {
             type="button"
             onClick={tab.action}
             aria-current={isActive ? "page" : undefined}
-            className={`relative flex min-h-14 min-w-0 flex-col items-center justify-center gap-1 rounded-xl px-1 py-2 transition ${
+            className={`relative flex min-h-10 min-w-0 items-center justify-center gap-1.5 rounded-lg px-1.5 py-1.5 transition ${
               isActive
                 ? "bg-white text-zinc-950 shadow-sm"
                 : "text-zinc-400 hover:bg-zinc-800 hover:text-white"
             }`}
           >
-            <span className="relative">
-              <Icon size={17} strokeWidth={2.2} />
+            <span className="relative shrink-0">
+              <Icon size={15} strokeWidth={2.2} />
 
               {tab.id === "inbox" && messageCount > 0 && (
                 <span
                   aria-label={`${messageCount} unread messages`}
-                  className="absolute -right-2 -top-2 flex h-4 min-w-4 items-center justify-center rounded-full bg-pink-500 px-1 text-[9px] font-bold text-white"
+                  className="absolute -right-2 -top-2 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-pink-500 px-1 text-[8px] font-bold text-white"
                 >
                   {messageCount > 99 ? "99+" : messageCount}
                 </span>
               )}
             </span>
 
-            <span className="whitespace-nowrap text-[11px] font-bold sm:text-xs">
+            <span className="whitespace-nowrap text-[10px] font-bold sm:text-[11px]">
               {tab.label}
             </span>
           </button>
