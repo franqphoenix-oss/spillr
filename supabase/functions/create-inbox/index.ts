@@ -16,11 +16,29 @@ const THEMES: Record<string, string> = {
 
 const encoder = new TextEncoder();
 
+type CreationResponse = {
+  success: true;
+  inbox: {
+    slug: string;
+    nickname: string;
+    theme: string;
+    customPrompt: string;
+  };
+  recoveryPin: string;
+  ownerToken: string;
+};
+
 function jsonResponse(
   data: Record<string, unknown>,
   status = 200,
 ): Response {
-  return Response.json(data, { status });
+  return Response.json(data, {
+    status,
+    headers: {
+      "Cache-Control": "no-store",
+      "Pragma": "no-cache",
+    },
+  });
 }
 
 function randomBytes(length: number): Uint8Array {
@@ -46,6 +64,40 @@ function toBase64Url(bytes: Uint8Array): string {
     .replace(/\+/g, "-")
     .replace(/\//g, "_")
     .replace(/=+$/g, "");
+}
+
+function fromBase64Url(value: string): Uint8Array {
+  const base64 = value
+    .replace(/-/g, "+")
+    .replace(/_/g, "/");
+
+  const padded = base64.padEnd(
+    Math.ceil(base64.length / 4) * 4,
+    "=",
+  );
+
+  const binary = atob(padded);
+
+  return Uint8Array.from(
+    binary,
+    (character) => character.charCodeAt(0),
+  );
+}
+
+// Constant-time comparison for the proxy authentication secret.
+function constantTimeEqual(a: string, b: string): boolean {
+  const left = encoder.encode(a);
+  const right = encoder.encode(b);
+
+  let difference = left.length ^ right.length;
+  const length = Math.max(left.length, right.length);
+
+  for (let i = 0; i < length; i++) {
+    difference |=
+      (left[i] ?? 0) ^ (right[i] ?? 0);
+  }
+
+  return difference === 0;
 }
 
 // Rejection sampling avoids modulo bias.
@@ -82,7 +134,6 @@ async function sha256Hex(value: string): Promise<string> {
   return toHex(new Uint8Array(digest));
 }
 
-// Use separate HMAC contexts for IP hashing and PIN protection.
 async function hmacHex(
   secret: string,
   context: string,
@@ -154,14 +205,10 @@ function generateSlug(nickname: string): string {
     .slice(0, 24)
     .replace(/-+$/g, "") || "spillr";
 
-  const suffix = toHex(randomBytes(4));
-
-  return `${base}-${suffix}`;
+  return `${base}-${toHex(randomBytes(4))}`;
 }
 
 function getRequestIp(req: Request): string | null {
-  // Supabase's gateway supplies forwarding headers.
-  // Only the first address is used for this best-effort limiter.
   const forwarded = req.headers.get("x-forwarded-for");
 
   return (
@@ -169,6 +216,159 @@ function getRequestIp(req: Request): string | null {
     forwarded?.split(",")[0]?.trim() ||
     null
   );
+}
+
+// Derive a dedicated AES-GCM key from the existing server secret.
+// Do not rotate SPILLR_SERVER_SECRET while unexpired encrypted
+// creation records or existing PIN hashes depend on it.
+async function getEncryptionKey(
+  serverSecret: string,
+): Promise<CryptoKey> {
+  const material = await crypto.subtle.digest(
+    "SHA-256",
+    encoder.encode(
+      `spillr-creation-response-encryption-v1:${serverSecret}`,
+    ),
+  );
+
+  return crypto.subtle.importKey(
+    "raw",
+    material,
+    { name: "AES-GCM" },
+    false,
+    ["encrypt", "decrypt"],
+  );
+}
+
+async function encryptResponse(
+  response: CreationResponse,
+  serverSecret: string,
+): Promise<string> {
+  const key = await getEncryptionKey(serverSecret);
+  const iv = randomBytes(12);
+
+  const encrypted = await crypto.subtle.encrypt(
+    {
+      name: "AES-GCM",
+      iv,
+      tagLength: 128,
+    },
+    key,
+    encoder.encode(JSON.stringify(response)),
+  );
+
+  return [
+    "v1",
+    toBase64Url(iv),
+    toBase64Url(new Uint8Array(encrypted)),
+  ].join(".");
+}
+
+async function decryptResponse(
+  ciphertext: string,
+  serverSecret: string,
+): Promise<CreationResponse> {
+  const parts = ciphertext.split(".");
+
+  if (parts.length !== 3 || parts[0] !== "v1") {
+    throw new Error("Invalid encrypted response format");
+  }
+
+  const key = await getEncryptionKey(serverSecret);
+  const iv = fromBase64Url(parts[1]);
+  const encrypted = fromBase64Url(parts[2]);
+
+  if (iv.length !== 12 || encrypted.length < 17) {
+    throw new Error("Invalid encrypted response");
+  }
+
+  const decrypted = await crypto.subtle.decrypt(
+    {
+      name: "AES-GCM",
+      iv,
+      tagLength: 128,
+    },
+    key,
+    encrypted,
+  );
+
+  const parsed: unknown = JSON.parse(
+    new TextDecoder().decode(decrypted),
+  );
+
+  if (
+    typeof parsed !== "object" ||
+    parsed === null ||
+    !("success" in parsed) ||
+    parsed.success !== true ||
+    !("inbox" in parsed) ||
+    !("recoveryPin" in parsed) ||
+    !("ownerToken" in parsed)
+  ) {
+    throw new Error("Invalid decrypted response");
+  }
+
+  return parsed as CreationResponse;
+}
+
+function isValidIdempotencyKey(value: string | null): value is string {
+  return value !== null &&
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+      .test(value);
+}
+
+async function replayExistingRequest(
+  admin: any,
+  keyHash: string,
+  requestHash: string,
+  serverSecret: string,
+): Promise<Response | null> {
+  const { data, error } = await admin
+    .from("spillr_creation_idempotency")
+    .select(
+      "request_hash,status,response_ciphertext,expires_at",
+    )
+    .eq("idempotency_key_hash", keyHash)
+    .maybeSingle();
+
+  if (error) {
+    throw new Error("Idempotency lookup failed");
+  }
+
+  if (!data || new Date(data.expires_at).getTime() <= Date.now()) {
+    return null;
+  }
+
+  if (data.request_hash !== requestHash) {
+    return jsonResponse(
+      {
+        error: "This request key has already been used for different data.",
+        code: "IDEMPOTENCY_CONFLICT",
+      },
+      409,
+    );
+  }
+
+  if (data.status === "completed" && data.response_ciphertext) {
+    const response = await decryptResponse(
+      data.response_ciphertext,
+      serverSecret,
+    );
+
+    return jsonResponse(response);
+  }
+
+  if (data.status === "processing") {
+    return jsonResponse(
+      {
+        error: "This creation request is still processing. Please retry shortly.",
+        code: "REQUEST_PROCESSING",
+      },
+      409,
+    );
+  }
+
+  return null;
 }
 
 export default {
@@ -182,11 +382,36 @@ export default {
         );
       }
 
-      const contentLength = Number(
-        req.headers.get("content-length") || 0,
+      // Only the trusted Vercel API proxy may call this function.
+      const proxySecret = Deno.env.get("SPILLR_PROXY_SECRET");
+      const suppliedProxySecret = req.headers.get(
+        "x-spillr-proxy-secret",
       );
 
-      if (contentLength > MAX_BODY_LENGTH) {
+      if (
+        !proxySecret ||
+        proxySecret.length < 32 ||
+        !suppliedProxySecret ||
+        !constantTimeEqual(proxySecret, suppliedProxySecret)
+      ) {
+        return jsonResponse(
+          { error: "Unauthorized request." },
+          401,
+        );
+      }
+
+      const idempotencyKey = req.headers.get("idempotency-key");
+
+      if (!isValidIdempotencyKey(idempotencyKey)) {
+        return jsonResponse(
+          { error: "A valid Idempotency-Key header is required." },
+          400,
+        );
+      }
+
+      const rawBody = await req.text();
+
+      if (encoder.encode(rawBody).byteLength > MAX_BODY_LENGTH) {
         return jsonResponse(
           { error: "Request body is too large." },
           413,
@@ -196,7 +421,7 @@ export default {
       let payload: unknown;
 
       try {
-        payload = await req.json();
+        payload = JSON.parse(rawBody);
       } catch {
         return jsonResponse(
           { error: "Invalid JSON request." },
@@ -224,7 +449,10 @@ export default {
         );
       }
 
-      if (typeof body.theme !== "string" || !(body.theme in THEMES)) {
+      if (
+        typeof body.theme !== "string" ||
+        !Object.hasOwn(THEMES, body.theme)
+      ) {
         return jsonResponse(
           { error: "Please select a valid theme." },
           400,
@@ -266,14 +494,41 @@ export default {
         );
       }
 
-      // An empty custom prompt uses the selected theme's default.
-      const customPrompt = suppliedPrompt || THEMES[body.theme];
+      const theme = body.theme;
+      const customPrompt = suppliedPrompt || THEMES[theme];
 
       const serverSecret = Deno.env.get("SPILLR_SERVER_SECRET");
 
       if (!serverSecret || serverSecret.length < 32) {
         return jsonResponse(
           { error: "Server security configuration is incomplete." },
+          500,
+        );
+      }
+
+      // Hash the key and normalized request.
+      const idempotencyKeyHash = await sha256Hex(idempotencyKey);
+
+      const requestHash = await sha256Hex(
+        JSON.stringify([nickname, theme, customPrompt]),
+      );
+
+      // Completed retries return the original credentials without
+      // consuming another creation rate-limit attempt.
+      try {
+        const replay = await replayExistingRequest(
+          ctx.supabaseAdmin,
+          idempotencyKeyHash,
+          requestHash,
+          serverSecret,
+        );
+
+        if (replay) {
+          return replay;
+        }
+      } catch {
+        return jsonResponse(
+          { error: "Unable to verify the previous creation request." },
           500,
         );
       }
@@ -287,7 +542,6 @@ export default {
         );
       }
 
-      // Store only a keyed hash of the IP address.
       const ipHash = await hmacHex(
         serverSecret,
         "spillr-create-rate-limit-v1",
@@ -309,7 +563,10 @@ export default {
 
       if (allowed !== true) {
         return jsonResponse(
-          { error: "Too many creation attempts. Please try again later." },
+          {
+            error: "Too many creation attempts. Please try again later.",
+            code: "RATE_LIMITED",
+          },
           429,
         );
       }
@@ -324,48 +581,129 @@ export default {
 
       const ownerTokenHash = await sha256Hex(ownerToken);
 
-      // Retry if a generated slug happens to collide.
+      const response: CreationResponse = {
+        success: true,
+        inbox: {
+          slug: "",
+          nickname,
+          theme,
+          customPrompt,
+        },
+        recoveryPin,
+        ownerToken,
+      };
+
+      // One credential pair is generated per logical request.
+      // Slug retries reuse the same encrypted response.
       for (let attempt = 0; attempt < 5; attempt++) {
         const slug = generateSlug(nickname);
+        response.inbox.slug = slug;
+
+        let encryptedResponse: string;
+
+        try {
+          encryptedResponse = await encryptResponse(
+            response,
+            serverSecret,
+          );
+        } catch {
+          return jsonResponse(
+            { error: "Unable to secure the creation response." },
+            500,
+          );
+        }
 
         const { data, error } = await ctx.supabaseAdmin.rpc(
-          "create_spillr_inbox",
+          "create_spillr_inbox_idempotent",
           {
+            p_idempotency_key_hash: idempotencyKeyHash,
+            p_request_hash: requestHash,
             p_slug: slug,
             p_nickname: nickname,
-            p_theme: body.theme,
+            p_theme: theme,
             p_custom_prompt: customPrompt,
             p_recovery_pin_hash: recoveryPinHash,
             p_owner_token_hash: ownerTokenHash,
+            p_response_ciphertext: encryptedResponse,
           },
         );
 
-        if (!error && data?.length === 1) {
-          return jsonResponse({
-            success: true,
-            inbox: {
-              slug,
-              nickname,
-              theme: body.theme,
-              customPrompt,
-            },
-            recoveryPin,
-            ownerToken,
-          });
-        }
-
         if (error?.code === "23505") {
+          // A slug collision rolls back the RPC transaction.
+          // Retry with a fresh slug.
           continue;
         }
 
-        return jsonResponse(
-          { error: "Inbox creation failed. Please try again." },
-          500,
-        );
+        if (error || !Array.isArray(data) || data.length !== 1) {
+          return jsonResponse(
+            { error: "Inbox creation failed. Please try again." },
+            500,
+          );
+        }
+
+        const result = data[0];
+
+        if (result.outcome === "conflict") {
+          return jsonResponse(
+            {
+              error: "This request key has already been used for different data.",
+              code: "IDEMPOTENCY_CONFLICT",
+            },
+            409,
+          );
+        }
+
+        if (result.outcome === "processing") {
+          return jsonResponse(
+            {
+              error: "This creation request is still processing. Please retry shortly.",
+              code: "REQUEST_PROCESSING",
+            },
+            409,
+          );
+        }
+
+        if (
+          result.outcome !== "created" &&
+          result.outcome !== "replayed"
+        ) {
+          return jsonResponse(
+            { error: "Unexpected creation result." },
+            500,
+          );
+        }
+
+        const storedCiphertext =
+          result.stored_response_ciphertext;
+
+        if (typeof storedCiphertext !== "string") {
+          return jsonResponse(
+            { error: "The secure creation response is unavailable." },
+            500,
+          );
+        }
+
+        try {
+          const finalResponse = await decryptResponse(
+            storedCiphertext,
+            serverSecret,
+          );
+
+          // The owner token is returned only to the trusted Vercel
+          // server-side proxy. The browser must never receive it.
+          return jsonResponse(finalResponse);
+        } catch {
+          return jsonResponse(
+            { error: "Unable to restore the secure creation response." },
+            500,
+          );
+        }
       }
 
       return jsonResponse(
-        { error: "Unable to generate a unique link. Please try again." },
+        {
+          error: "Unable to generate a unique link. Please try again.",
+        },
         503,
       );
     },
