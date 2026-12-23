@@ -5,42 +5,43 @@ export default function CreatorHeader({ onOpenPin, onOpenDiamond }) {
   const navigate = useNavigate();
 
   return (
-    <header className="mb-5 flex flex-col gap-3 border-b border-zinc-800 pb-4 sm:flex-row sm:items-center sm:justify-between">
+    <header className="mb-3 flex min-w-0 items-center justify-between gap-2 border-b border-zinc-800 pb-3">
       {/* Brand */}
       <button
         type="button"
         onClick={() => navigate("/")}
-        className="flex w-fit items-center gap-2"
         aria-label="Go to Spillr home"
+        className="flex min-w-0 items-center gap-1.5"
       >
-        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-pink-500 to-orange-400 text-2xl font-black text-white">
+        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-pink-500 to-orange-400 text-xl font-black text-white">
           S
         </span>
 
-        <span className="flex items-center gap-1 text-xl font-black tracking-tight text-white">
+        <span className="flex items-center gap-0.5 text-lg font-black tracking-tight text-white">
           spillr
-          <Gem size={20} className="fill-cyan-400 text-cyan-400" />
+          <Gem size={15} className="fill-cyan-400 text-cyan-400" />
         </span>
       </button>
 
-      {/* Header actions */}
-      <div className="grid w-full grid-cols-2 gap-2 sm:w-auto sm:flex sm:items-center">
+      {/* Compact actions */}
+      <div className="flex shrink-0 items-center gap-1.5">
         <button
           type="button"
           onClick={onOpenDiamond}
-          className="flex min-h-10 items-center justify-center gap-1.5 rounded-xl border border-cyan-500/20 bg-cyan-500/10 px-3 py-2 text-xs font-bold text-cyan-300 transition hover:border-cyan-400/50 hover:bg-cyan-500/20"
+          aria-label="Open Diamond membership"
+          className="flex min-h-8 items-center justify-center gap-1 rounded-lg border border-cyan-500/20 bg-cyan-500/10 px-2.5 text-[11px] font-bold text-cyan-300 transition hover:bg-cyan-500/20"
         >
-          <Gem size={14} className="shrink-0 fill-cyan-400 text-cyan-400" />
-          Diamond
+          <Gem size={13} className="fill-cyan-400 text-cyan-400" />
+          VIP
         </button>
 
         <button
           type="button"
           onClick={onOpenPin}
-          className="flex min-h-10 items-center justify-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs font-bold text-zinc-200 transition hover:border-zinc-600 hover:bg-zinc-800"
+          className="flex min-h-8 items-center justify-center gap-1 rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 text-[11px] font-bold text-zinc-200 transition hover:bg-zinc-800"
         >
-          <KeyRound size={14} className="shrink-0 text-amber-400" />
-          Have a PIN?
+          <KeyRound size={13} className="text-amber-400" />
+          PIN
         </button>
       </div>
     </header>
