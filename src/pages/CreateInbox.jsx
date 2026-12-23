@@ -50,7 +50,6 @@ export default function CreateInbox() {
   const [nickname, setNickname] = useState("");
   const [selectedTheme, setSelectedTheme] = useState("wrapped26");
   const [customPrompt, setCustomPrompt] = useState(THEMES[0].prompt);
-
   const [error, setError] = useState("");
 
   function handleThemeChange(theme) {
@@ -77,35 +76,35 @@ export default function CreateInbox() {
 
   return (
     <CreatorLayout activeTab="create">
-      <div className="space-y-7 pb-8">
+      <div className="space-y-8 pb-10">
         {/* Hero */}
         <section>
-          <div className="mb-4 inline-flex items-center gap-2 rounded-full border border-amber-400/20 bg-amber-400/10 px-3 py-1.5 text-xs font-bold text-amber-300">
-            <Flame size={14} />
+          <div className="mb-5 inline-flex items-center gap-2 rounded-full border border-amber-400/20 bg-amber-400/10 px-3.5 py-2 text-sm font-semibold text-amber-300">
+            <Flame size={15} />
             2026 Year-End Edition
           </div>
 
-          <h1 className="max-w-md text-3xl font-black leading-[1.15] tracking-tight text-white sm:text-4xl">
+          <h1 className="max-w-md text-[1.85rem] font-extrabold leading-[1.2] tracking-tight text-white sm:text-4xl">
             Get real anonymous confessions on WhatsApp.
           </h1>
 
-          <p className="mt-3 max-w-sm text-sm leading-6 text-zinc-400">
+          <p className="mt-4 max-w-sm text-base leading-7 text-zinc-400">
             Create your link in 5 seconds. See who hesitated before hitting
             send.
           </p>
         </section>
 
-        <form onSubmit={handleSubmit} className="space-y-7">
+        <form onSubmit={handleSubmit} className="space-y-8">
           {/* Nickname */}
           <section>
-            <div className="mb-3 flex items-center gap-2">
-              <span className="flex h-6 w-6 items-center justify-center rounded-full bg-pink-500/15 text-xs font-black text-pink-400">
+            <div className="mb-3.5 flex items-center gap-2.5">
+              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-pink-500/15 text-sm font-bold text-pink-400">
                 1
               </span>
 
               <label
                 htmlFor="nickname"
-                className="text-sm font-extrabold text-white"
+                className="text-base font-bold text-white"
               >
                 Your Nickname
               </label>
@@ -121,22 +120,22 @@ export default function CreateInbox() {
               }}
               maxLength={24}
               placeholder="e.g. Tobi, Chioma, BigWiz..."
-              className="w-full rounded-2xl border border-zinc-800 bg-zinc-900 px-4 py-4 text-sm text-white outline-none transition placeholder:text-zinc-600 focus:border-pink-500"
+              className="min-h-14 w-full rounded-2xl border border-zinc-800 bg-zinc-900 px-4 py-4 text-base text-white outline-none transition placeholder:text-zinc-500 focus:border-pink-500"
             />
 
-            <p className="mt-2 text-xs text-zinc-500">
+            <p className="mt-2.5 text-sm leading-6 text-zinc-500">
               This is the name your friends will see.
             </p>
           </section>
 
           {/* Theme selection */}
           <section>
-            <div className="mb-3 flex items-center gap-2">
-              <span className="flex h-6 w-6 items-center justify-center rounded-full bg-pink-500/15 text-xs font-black text-pink-400">
+            <div className="mb-3.5 flex items-center gap-2.5">
+              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-pink-500/15 text-sm font-bold text-pink-400">
                 2
               </span>
 
-              <h2 className="text-sm font-extrabold text-white">
+              <h2 className="text-base font-bold text-white">
                 Pick a Vibe Theme
               </h2>
             </div>
@@ -144,7 +143,6 @@ export default function CreateInbox() {
             <div className="grid grid-cols-2 gap-3">
               {THEMES.map((theme) => {
                 const isSelected = selectedTheme === theme.id;
-
                 const Icon = theme.icon;
 
                 return (
@@ -153,9 +151,9 @@ export default function CreateInbox() {
                     type="button"
                     onClick={() => handleThemeChange(theme)}
                     aria-pressed={isSelected}
-                    className={`relative flex min-h-28 flex-col items-start justify-between overflow-hidden rounded-2xl border p-4 text-left transition ${
+                    className={`relative flex min-h-32 flex-col items-start justify-between overflow-hidden rounded-2xl border p-4 text-left transition ${
                       isSelected
-                        ? `border-white bg-gradient-to-br ${theme.gradient} shadow-lg`
+                        ? `border-white/80 bg-gradient-to-br ${theme.gradient} shadow-lg`
                         : "border-zinc-800 bg-zinc-900 hover:border-zinc-600"
                     }`}
                   >
@@ -166,11 +164,12 @@ export default function CreateInbox() {
                     )}
 
                     <Icon
-                      size={20}
+                      size={22}
+                      strokeWidth={2}
                       className={isSelected ? "text-white" : "text-zinc-400"}
                     />
 
-                    <span className="mt-5 text-sm font-extrabold text-white">
+                    <span className="mt-6 text-sm font-bold leading-5 text-white">
                       {theme.label} {theme.emoji}
                     </span>
                   </button>
@@ -181,26 +180,26 @@ export default function CreateInbox() {
 
           {/* Custom question */}
           <section>
-            <div className="mb-3 flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <span className="flex h-6 w-6 items-center justify-center rounded-full bg-pink-500/15 text-xs font-black text-pink-400">
+            <div className="mb-3.5 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-pink-500/15 text-sm font-bold text-pink-400">
                   3
                 </span>
 
                 <label
                   htmlFor="custom-prompt"
-                  className="text-sm font-extrabold text-white"
+                  className="text-base font-bold text-white"
                 >
                   Customize Question
                 </label>
               </div>
 
-              <span className="text-[10px] font-bold text-zinc-500">
+              <span className="shrink-0 text-xs font-semibold tracking-wide text-zinc-500">
                 OPTIONAL
               </span>
             </div>
 
-            <div className="overflow-hidden rounded-2xl border border-zinc-800 bg-zinc-900 focus-within:border-pink-500">
+            <div className="overflow-hidden rounded-2xl border border-zinc-800 bg-zinc-900 transition focus-within:border-pink-500">
               <textarea
                 id="custom-prompt"
                 value={customPrompt}
@@ -211,12 +210,12 @@ export default function CreateInbox() {
                 maxLength={120}
                 rows={3}
                 placeholder="Ask your friends something..."
-                className="w-full resize-none bg-transparent px-4 pt-4 text-sm leading-6 text-white outline-none placeholder:text-zinc-600"
+                className="w-full resize-none bg-transparent px-4 py-4 text-base leading-7 text-white outline-none placeholder:text-zinc-500"
               />
 
               <div className="flex justify-end px-4 pb-3">
                 <span
-                  className={`text-xs font-semibold ${
+                  className={`text-sm font-medium ${
                     customPrompt.length >= 120
                       ? "text-amber-400"
                       : "text-zinc-500"
@@ -232,7 +231,7 @@ export default function CreateInbox() {
           {error && (
             <div
               role="alert"
-              className="rounded-xl border border-amber-500/20 bg-amber-500/10 px-4 py-3 text-sm text-amber-300"
+              className="rounded-xl border border-amber-500/20 bg-amber-500/10 px-4 py-3.5 text-sm leading-6 text-amber-300"
             >
               {error}
             </div>
@@ -241,23 +240,21 @@ export default function CreateInbox() {
           {/* Primary action */}
           <button
             type="submit"
-            className="flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-pink-600 to-amber-500 px-5 py-4 text-sm font-black text-white shadow-lg shadow-pink-950/20 transition hover:brightness-110 active:scale-[0.98]"
+            className="flex min-h-14 w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-pink-600 to-amber-500 px-5 py-4 text-base font-bold text-white shadow-lg shadow-pink-950/20 transition hover:brightness-110 active:scale-[0.98]"
           >
             Get My Spillr Link
-            <Zap size={17} fill="currentColor" />
-            <ArrowRight size={17} />
+            <Zap size={18} fill="currentColor" />
+            <ArrowRight size={18} />
           </button>
         </form>
 
         {/* Footer */}
-        <footer className="border-t border-zinc-800 pt-5 text-center">
-          <p className="text-xs font-semibold text-zinc-500">
+        <footer className="border-t border-zinc-800 pt-6 text-center">
+          <p className="text-sm font-semibold text-zinc-400">
             Spillr • Built for honest vibes.
           </p>
 
-          <p className="mt-1 text-[11px] text-zinc-600">
-            Zero sign-up required.
-          </p>
+          <p className="mt-2 text-sm text-zinc-500">Zero sign-up required.</p>
         </footer>
       </div>
     </CreatorLayout>
