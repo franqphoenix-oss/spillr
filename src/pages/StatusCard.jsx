@@ -7,14 +7,18 @@ import {
   X,
   Search,
   Clock3,
+  Gem,
+  LockKeyhole,
 } from "lucide-react";
 import CreatorLayout from "../components/layout/CreatorLayout";
+import DiamondUpgradeModal from "../components/ui/DiamondUpgradeModal";
 
 const templates = [
   {
     id: "classic-dark",
     name: "Classic Dark",
     category: "Minimal",
+    premium: false,
     colors: ["#09090b", "#27272a"],
     text: "#ffffff",
     accent: "#d4d4d8",
@@ -27,6 +31,7 @@ const templates = [
     id: "pink-confession",
     name: "Pink Confession",
     category: "Expressive",
+    premium: false,
     colors: ["#be185d", "#f97316"],
     text: "#ffffff",
     accent: "#fce7f3",
@@ -39,6 +44,7 @@ const templates = [
     id: "wrapped",
     name: "2026 Wrapped",
     category: "Year-end",
+    premium: false,
     colors: ["#312e81", "#db2777"],
     text: "#ffffff",
     accent: "#f0abfc",
@@ -51,6 +57,7 @@ const templates = [
     id: "midnight",
     name: "Midnight Minimal",
     category: "Minimal",
+    premium: false,
     colors: ["#020617", "#1e293b"],
     text: "#f8fafc",
     accent: "#93c5fd",
@@ -63,6 +70,7 @@ const templates = [
     id: "24k-gold",
     name: "24K Gold",
     category: "Luxury",
+    premium: true,
     colors: ["#09090b", "#a16207"],
     text: "#fef3c7",
     accent: "#facc15",
@@ -75,6 +83,7 @@ const templates = [
     id: "cyber-diamond",
     name: "Cyber Diamond",
     category: "Futuristic",
+    premium: true,
     colors: ["#020617", "#164e63"],
     text: "#ecfeff",
     accent: "#22d3ee",
@@ -87,6 +96,7 @@ const templates = [
     id: "detty-dec",
     name: "Detty Dec Fire",
     category: "Festive",
+    premium: true,
     colors: ["#7f1d1d", "#facc15"],
     text: "#fff7ed",
     accent: "#fef08a",
@@ -99,6 +109,7 @@ const templates = [
     id: "vibe-scorecard",
     name: "2026 Vibe Scorecard",
     category: "Year-end",
+    premium: true,
     colors: ["#18181b", "#713f12"],
     text: "#ffffff",
     accent: "#fbbf24",
@@ -111,6 +122,7 @@ const templates = [
     id: "rose-gold",
     name: "Rose Gold",
     category: "Luxury",
+    premium: true,
     colors: ["#4c0519", "#be7188"],
     text: "#fff1f2",
     accent: "#fda4af",
@@ -123,6 +135,7 @@ const templates = [
     id: "electric-blue",
     name: "Electric Blue",
     category: "Futuristic",
+    premium: false,
     colors: ["#082f49", "#2563eb"],
     text: "#eff6ff",
     accent: "#67e8f9",
@@ -135,6 +148,7 @@ const templates = [
     id: "velvet",
     name: "Velvet Nights",
     category: "Elegant",
+    premium: false,
     colors: ["#2e1065", "#701a75"],
     text: "#faf5ff",
     accent: "#e9d5ff",
@@ -147,6 +161,7 @@ const templates = [
     id: "emerald",
     name: "Emerald Luxe",
     category: "Luxury",
+    premium: false,
     colors: ["#022c22", "#047857"],
     text: "#ecfdf5",
     accent: "#6ee7b7",
@@ -159,6 +174,7 @@ const templates = [
     id: "sunset",
     name: "Golden Sunset",
     category: "Expressive",
+    premium: false,
     colors: ["#7c2d12", "#ea580c"],
     text: "#fff7ed",
     accent: "#fde68a",
@@ -171,6 +187,7 @@ const templates = [
     id: "monochrome",
     name: "Monochrome",
     category: "Minimal",
+    premium: false,
     colors: ["#000000", "#525252"],
     text: "#ffffff",
     accent: "#e5e5e5",
@@ -183,6 +200,7 @@ const templates = [
     id: "neon-party",
     name: "Neon Party",
     category: "Festive",
+    premium: true,
     colors: ["#3b0764", "#be185d"],
     text: "#fdf4ff",
     accent: "#f0abfc",
@@ -195,14 +213,21 @@ const templates = [
 
 const STORAGE_KEY = "spillr-studio-recent-templates";
 
+// Temporary preview access state.
+// Replace with verified Diamond entitlement when backend is connected.
+const HAS_DIAMOND_ACCESS = false;
+
 function getInitialRecent() {
   try {
     const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
-    const valid = saved.filter((id) =>
-      templates.some((template) => template.id === id),
-    );
 
-    return [...new Set(valid)].slice(0, 2);
+    return [
+      ...new Set(
+        saved.filter((id) =>
+          templates.some((template) => template.id === id && !template.premium),
+        ),
+      ),
+    ].slice(0, 2);
   } catch {
     return [];
   }
@@ -226,6 +251,7 @@ function drawTemplate(ctx, template, nickname, link) {
   ctx.fillRect(0, 0, width, height);
 
   ctx.fillStyle = `${template.accent}18`;
+
   ctx.beginPath();
   ctx.arc(950, 250, 340, 0, Math.PI * 2);
   ctx.fill();
@@ -234,14 +260,14 @@ function drawTemplate(ctx, template, nickname, link) {
   ctx.arc(100, 1650, 280, 0, Math.PI * 2);
   ctx.fill();
 
-  if (template.decoration === "gold") {
-    ctx.strokeStyle = `${template.accent}90`;
+  if (["gold", "rose", "velvet"].includes(template.decoration)) {
+    ctx.strokeStyle = `${template.accent}85`;
     ctx.lineWidth = 5;
     ctx.strokeRect(65, 65, 950, 1790);
     ctx.strokeRect(90, 90, 900, 1740);
   }
 
-  if (template.decoration === "cyber" || template.decoration === "electric") {
+  if (["cyber", "electric"].includes(template.decoration)) {
     ctx.strokeStyle = `${template.accent}55`;
     ctx.lineWidth = 3;
 
@@ -250,7 +276,7 @@ function drawTemplate(ctx, template, nickname, link) {
     }
   }
 
-  if (template.decoration === "detty" || template.decoration === "neon") {
+  if (["detty", "neon"].includes(template.decoration)) {
     for (let i = 0; i < 22; i++) {
       ctx.fillStyle = `${template.accent}65`;
       ctx.beginPath();
@@ -269,12 +295,6 @@ function drawTemplate(ctx, template, nickname, link) {
     ctx.strokeStyle = `${template.accent}70`;
     ctx.lineWidth = 3;
     ctx.strokeRect(100, 240, 880, 1260);
-  }
-
-  if (template.decoration === "rose" || template.decoration === "velvet") {
-    ctx.strokeStyle = `${template.accent}65`;
-    ctx.lineWidth = 4;
-    ctx.strokeRect(75, 75, 930, 1770);
   }
 
   ctx.textAlign = "center";
@@ -322,11 +342,18 @@ function drawTemplate(ctx, template, nickname, link) {
 }
 
 function TemplateTile({ template, selected, onClick }) {
+  const locked = template.premium && !HAS_DIAMOND_ACCESS;
+
   return (
     <button
       type="button"
       onClick={onClick}
       aria-pressed={selected}
+      aria-label={
+        locked
+          ? `${template.name}, Diamond exclusive. Open upgrade.`
+          : `Select ${template.name}`
+      }
       className={`min-w-0 rounded-xl border p-2.5 text-left transition ${
         selected
           ? "border-pink-400 bg-pink-500/5 ring-1 ring-pink-400/30"
@@ -370,9 +397,26 @@ function TemplateTile({ template, selected, onClick }) {
           </p>
         </div>
 
-        {selected && (
+        {locked && (
+          <div className="absolute inset-0 flex items-center justify-center bg-black/35">
+            <div className="flex items-center gap-1.5 rounded-full border border-cyan-300/40 bg-zinc-950/95 px-2.5 py-1.5 shadow-lg">
+              <LockKeyhole size={12} className="text-cyan-300" />
+              <span className="text-[9px] font-black tracking-wide text-cyan-200">
+                DIAMOND
+              </span>
+            </div>
+          </div>
+        )}
+
+        {selected && !locked && (
           <span className="absolute right-1.5 top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-pink-500 text-white">
             <Check size={12} />
+          </span>
+        )}
+
+        {locked && (
+          <span className="absolute right-1.5 top-1.5 flex h-6 w-6 items-center justify-center rounded-full border border-cyan-300/40 bg-zinc-950/95">
+            <Gem size={13} className="fill-cyan-300 text-cyan-300" />
           </span>
         )}
       </div>
@@ -381,7 +425,19 @@ function TemplateTile({ template, selected, onClick }) {
         {template.name}
       </p>
 
-      <p className="mt-0.5 text-[9px] text-zinc-500">{template.category}</p>
+      <div className="mt-1 flex items-center justify-between gap-1">
+        <p className="truncate text-[9px] text-zinc-500">{template.category}</p>
+
+        {locked ? (
+          <span className="shrink-0 text-[9px] font-bold text-cyan-300">
+            Diamond
+          </span>
+        ) : (
+          <span className="shrink-0 text-[9px] font-bold text-emerald-400">
+            Free
+          </span>
+        )}
+      </div>
     </button>
   );
 }
@@ -396,6 +452,8 @@ export default function StatusCard() {
   const [nickname, setNickname] = useState("");
   const [link, setLink] = useState("");
   const [feedback, setFeedback] = useState("");
+  const [diamondOpen, setDiamondOpen] = useState(false);
+  const [lockedTemplateName, setLockedTemplateName] = useState("");
 
   const selectedTemplate = templates.find(
     (template) => template.id === selectedId,
@@ -414,7 +472,17 @@ export default function StatusCard() {
     );
   });
 
+  function openDiamond(templateName = "") {
+    setLockedTemplateName(templateName);
+    setDiamondOpen(true);
+  }
+
   function selectTemplate(template) {
+    if (template.premium && !HAS_DIAMOND_ACCESS) {
+      openDiamond(template.name);
+      return;
+    }
+
     setSelectedId(template.id);
 
     const updated = [
@@ -427,7 +495,7 @@ export default function StatusCard() {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
     } catch {
-      // The current selection still works if storage is unavailable.
+      // Keep selection functional if storage is unavailable.
     }
 
     setFeedback("");
@@ -435,8 +503,13 @@ export default function StatusCard() {
   }
 
   function handleDownload() {
+    if (selectedTemplate.premium && !HAS_DIAMOND_ACCESS) {
+      openDiamond(selectedTemplate.name);
+      return;
+    }
+
     const canvas = canvasRef.current;
-    if (!canvas || !selectedTemplate) return;
+    if (!canvas) return;
 
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
@@ -605,17 +678,23 @@ export default function StatusCard() {
             >
               <div
                 className="pointer-events-none absolute -right-12 -top-12 h-36 w-36 rounded-full opacity-20 blur-2xl"
-                style={{ backgroundColor: selectedTemplate.accent }}
+                style={{
+                  backgroundColor: selectedTemplate.accent,
+                }}
               />
 
               <div
                 className="pointer-events-none absolute inset-3 rounded-lg border opacity-30"
-                style={{ borderColor: selectedTemplate.accent }}
+                style={{
+                  borderColor: selectedTemplate.accent,
+                }}
               />
 
               <p
                 className="relative mt-8 text-[9px] font-black tracking-[0.2em]"
-                style={{ color: selectedTemplate.accent }}
+                style={{
+                  color: selectedTemplate.accent,
+                }}
               >
                 {selectedTemplate.badge}
               </p>
@@ -633,7 +712,9 @@ export default function StatusCard() {
 
               <p
                 className="relative mt-8 text-xs leading-5"
-                style={{ color: selectedTemplate.muted }}
+                style={{
+                  color: selectedTemplate.muted,
+                }}
               >
                 Send me an anonymous confession.
               </p>
@@ -656,7 +737,9 @@ export default function StatusCard() {
               <div className="relative mt-auto pt-8">
                 <p
                   className="text-lg font-black tracking-[0.25em]"
-                  style={{ color: selectedTemplate.accent }}
+                  style={{
+                    color: selectedTemplate.accent,
+                  }}
                 >
                   SPILLR
                 </p>
@@ -689,14 +772,42 @@ export default function StatusCard() {
             </p>
           )}
         </section>
+
+        {/* Diamond collection prompt */}
+        <section className="rounded-2xl border border-cyan-400/15 bg-gradient-to-br from-cyan-400/5 to-blue-500/5 p-4">
+          <div className="flex items-start gap-3">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-cyan-400/20 bg-cyan-400/10">
+              <Gem size={20} className="text-cyan-300" />
+            </div>
+
+            <div className="min-w-0 flex-1">
+              <h3 className="text-sm font-bold text-white">
+                Unlock the Diamond collection
+              </h3>
+
+              <p className="mt-1 text-xs leading-5 text-zinc-400">
+                Get access to all six premium templates and the full Diamond
+                experience.
+              </p>
+
+              <button
+                type="button"
+                onClick={() => openDiamond()}
+                className="mt-3 text-xs font-bold text-cyan-300 transition hover:text-cyan-200"
+              >
+                Explore Diamond →
+              </button>
+            </div>
+          </div>
+        </section>
       </section>
 
       <canvas ref={canvasRef} className="hidden" />
 
-      {/* Full template gallery modal */}
+      {/* Full template gallery */}
       {galleryOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-end justify-center bg-black/75 p-0 backdrop-blur-sm sm:items-center sm:p-4"
+          className="fixed inset-0 z-[100] flex items-end justify-center bg-black/75 p-0 backdrop-blur-sm sm:items-center sm:p-4"
           onMouseDown={(event) => {
             if (event.target === event.currentTarget) {
               setGalleryOpen(false);
@@ -717,8 +828,9 @@ export default function StatusCard() {
                 >
                   Template collection
                 </h2>
+
                 <p className="mt-1 text-xs text-zinc-500">
-                  Explore all 15 Spillr designs
+                  9 Free designs · 6 Diamond designs
                 </p>
               </div>
 
@@ -735,6 +847,7 @@ export default function StatusCard() {
             <div className="border-b border-zinc-800 p-4">
               <div className="flex items-center gap-2 rounded-xl border border-zinc-800 bg-zinc-900 px-3">
                 <Search size={15} className="shrink-0 text-zinc-500" />
+
                 <input
                   value={search}
                   onChange={(event) => setSearch(event.target.value)}
@@ -742,6 +855,18 @@ export default function StatusCard() {
                   aria-label="Search templates"
                   className="min-h-11 w-full bg-transparent text-sm text-white outline-none placeholder:text-zinc-500"
                 />
+              </div>
+
+              <div className="mt-3 flex flex-wrap items-center gap-3 text-[10px]">
+                <span className="flex items-center gap-1.5 text-emerald-400">
+                  <Check size={12} />
+                  Free
+                </span>
+
+                <span className="flex items-center gap-1.5 text-cyan-300">
+                  <LockKeyhole size={11} />
+                  Diamond exclusive
+                </span>
               </div>
             </div>
 
@@ -766,11 +891,19 @@ export default function StatusCard() {
 
             <footer className="border-t border-zinc-800 px-4 py-3">
               <p className="text-center text-[10px] text-zinc-500">
-                Select a design to use it in your Studio.
+                Select a Free design or unlock Diamond to use premium templates.
               </p>
             </footer>
           </section>
         </div>
+      )}
+
+      {/* Template-specific Diamond subscription modal */}
+      {diamondOpen && (
+        <DiamondUpgradeModal
+          onClose={() => setDiamondOpen(false)}
+          featureName={lockedTemplateName}
+        />
       )}
     </CreatorLayout>
   );

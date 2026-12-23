@@ -1,12 +1,14 @@
 import { X, Gem, Check, Sparkles } from "lucide-react";
 
 const benefits = [
-  "Unlock the full Diamond experience",
+  "All six premium Status Card templates",
+  "Behavioral Detective Clues",
+  "Custom clean creator link",
   "Premium creator identity",
   "Lifetime access with a one-time payment",
 ];
 
-export default function DiamondUpgradeModal({ onClose }) {
+export default function DiamondUpgradeModal({ onClose, featureName = "" }) {
   return (
     <div
       className="fixed inset-0 z-[110] flex items-center justify-center overflow-y-auto bg-black/80 px-4 py-6 backdrop-blur-sm"
@@ -47,8 +49,9 @@ export default function DiamondUpgradeModal({ onClose }) {
           </h2>
 
           <p className="mt-3 text-sm leading-6 text-zinc-400">
-            Take your Spillr experience further with a permanent Diamond
-            upgrade.
+            {featureName
+              ? `${featureName} is part of the Diamond collection. Unlock Diamond to use this template and access the complete premium experience.`
+              : "Take your Spillr experience further with a permanent Diamond upgrade."}
           </p>
 
           <div className="my-6 rounded-2xl border border-cyan-500/20 bg-gradient-to-br from-cyan-500/10 to-purple-500/10 p-5">
@@ -58,6 +61,7 @@ export default function DiamondUpgradeModal({ onClose }) {
 
             <div className="mt-2 flex items-end gap-2">
               <span className="text-4xl font-black text-white">₦400</span>
+
               <span className="mb-1 text-xs text-zinc-500">
                 One-time payment
               </span>
@@ -67,6 +71,7 @@ export default function DiamondUpgradeModal({ onClose }) {
               {benefits.map((benefit) => (
                 <div key={benefit} className="flex items-start gap-2.5">
                   <Check size={16} className="mt-0.5 shrink-0 text-cyan-400" />
+
                   <span className="text-sm text-zinc-300">{benefit}</span>
                 </div>
               ))}
