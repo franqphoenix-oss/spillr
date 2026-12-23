@@ -459,9 +459,12 @@ export default function StatusCard() {
     (template) => template.id === selectedId,
   );
 
-  const recentTemplates = recentIds
-    .map((id) => templates.find((template) => template.id === id))
-    .filter(Boolean);
+  const recentTemplates = [
+    ...recentIds
+      .map((id) => templates.find((template) => template.id === id))
+      .filter(Boolean),
+    ...templates.filter((template) => !recentIds.includes(template.id)),
+  ].slice(0, 2);
 
   const visibleTemplates = templates.filter((template) => {
     const query = search.trim().toLowerCase();
@@ -578,10 +581,7 @@ export default function StatusCard() {
           </div>
 
           <div className="grid grid-cols-2 gap-3">
-            {(recentTemplates.length
-              ? recentTemplates
-              : templates.slice(0, 2)
-            ).map((template) => (
+            {recentTemplates.map((template) => (
               <TemplateTile
                 key={template.id}
                 template={template}
