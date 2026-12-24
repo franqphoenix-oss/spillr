@@ -237,7 +237,7 @@ export default async function handler(req, res) {
           Authorization: `Bearer ${publishableKey}`,
           "x-spillr-proxy-secret": proxySecret,
           "Idempotency-Key": idempotencyKey,
-          "cf-connecting-ip": clientIp,
+          "x-forwarded-for": clientIp,
         },
         body: JSON.stringify({
           nickname,
@@ -248,11 +248,11 @@ export default async function handler(req, res) {
       });
     } catch (error) {
       diagnostic("upstream_network_error", {
-        name: error?.name || "UnknownError",
-        message: String(error?.message || "Unknown network error").slice(
-          0,
-          250,
-        ),
+        name: error?.name,
+        message: error?.message,
+        causeName: error?.cause?.name,
+        causeCode: error?.cause?.code,
+        causeMessage: error?.cause?.message,
       });
 
       return sendJson(res, 502, {
