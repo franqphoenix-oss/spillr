@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   Flame,
   Star,
@@ -52,26 +52,97 @@ export default function CreateInbox() {
   const [customPrompt, setCustomPrompt] = useState(THEMES[0].prompt);
   const [error, setError] = useState("");
 
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [creation, setCreation] = useState(null);
+  const idempotencyKeyRef = useRef(null);
+
   function handleThemeChange(theme) {
     setSelectedTheme(theme.id);
     setCustomPrompt(theme.prompt);
+    idempotencyKeyRef.current = null;
+    setCreation(null);
     setError("");
   }
 
-  function handleSubmit(event) {
+  async function handleSubmit(event) {
     event.preventDefault();
 
-    if (!nickname.trim()) {
+    if (isSubmitting) return;
+
+    const cleanNickname = nickname.trim();
+    const cleanPrompt = customPrompt.trim();
+
+    if (!cleanNickname) {
       setError("Please enter your nickname first.");
       return;
     }
 
-    if (!customPrompt.trim()) {
-      setError("Please enter a question for your friends.");
+    if (cleanNickname.length > 24) {
+      setError("Your nickname must not exceed 24 characters.");
       return;
     }
 
-    setError("Link creation is coming in the next implementation step.");
+    if (cleanPrompt.length > 120) {
+      setError("Your question must not exceed 120 characters.");
+      return;
+    }
+
+    if (!idempotencyKeyRef.current) {
+      idempotencyKeyRef.current = crypto.randomUUID();
+    }
+
+    setIsSubmitting(true);
+    setError("");
+    setCreation(null);
+
+    try {
+      const response = await fetch("/api/create-inbox", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Idempotency-Key": idempotencyKeyRef.current,
+        },
+        body: JSON.stringify({
+          nickname: cleanNickname,
+          theme: selectedTheme,
+          customPrompt: cleanPrompt,
+        }),
+      });
+
+      const result = await response.json().catch(() => null);
+
+      if (!response.ok || result?.success !== true) {
+        throw new Error(
+          result?.error || "Inbox creation failed. Please try again.",
+        );
+      }
+
+      if (
+        typeof result.inbox?.slug !== "string" ||
+        typeof result.recoveryPin !== "string"
+      ) {
+        throw new Error("The creation service returned incomplete data.");
+      }
+
+      setCreation({
+        inbox: result.inbox,
+        recoveryPin: result.recoveryPin,
+      });
+
+      idempotencyKeyRef.current = null;
+    } catch (error) {
+      console.error("[Spillr create-inbox frontend]", {
+        message: error instanceof Error ? error.message : String(error),
+      });
+
+      setError(
+        error instanceof Error
+          ? error.message
+          : "Unable to create your inbox. Please try again.",
+      );
+    } finally {
+      setIsSubmitting(false);
+    }
   }
 
   return (
@@ -116,6 +187,8 @@ export default function CreateInbox() {
               value={nickname}
               onChange={(event) => {
                 setNickname(event.target.value);
+                idempotencyKeyRef.current = null;
+                setCreation(null);
                 setError("");
               }}
               maxLength={24}
@@ -205,6 +278,8 @@ export default function CreateInbox() {
                 value={customPrompt}
                 onChange={(event) => {
                   setCustomPrompt(event.target.value);
+                  idempotencyKeyRef.current = null;
+                  setCreation(null);
                   setError("");
                 }}
                 maxLength={120}
@@ -237,12 +312,58 @@ export default function CreateInbox() {
             </div>
           )}
 
+          {creation && (
+            <section
+              role="status"
+              className="space-y-3 rounded-2xl border border-emerald-500/25 bg-emerald-500/10 p-4"
+            >
+              <div>
+                <h2 className="text-base font-bold text-white">
+                  Your Spillr link is ready!
+                </h2>
+
+                <p className="mt-1 text-sm text-zinc-400">
+                  Your creator session has been saved in this browser.
+                </p>
+              </div>
+
+              <div>
+                <p className="mb-1 text-xs font-semibold text-zinc-400">
+                  YOUR PERSONAL LINK
+                </p>
+
+                <a
+                  href={`/${creation.inbox.slug}`}
+                  className="break-all text-sm font-bold text-cyan-300 underline"
+                >
+                  {window.location.origin}/{creation.inbox.slug}
+                </a>
+              </div>
+
+              <div className="rounded-xl border border-amber-400/20 bg-amber-400/10 p-3">
+                <p className="text-xs font-semibold text-amber-300">
+                  YOUR RECOVERY PIN
+                </p>
+
+                <p className="mt-1 text-2xl font-black tracking-[0.2em] text-white">
+                  {creation.recoveryPin}
+                </p>
+
+                <p className="mt-1 text-xs text-zinc-400">
+                  Save this PIN somewhere safe. You'll need it if you lose your
+                  creator session.
+                </p>
+              </div>
+            </section>
+          )}
+
           {/* Primary action */}
           <button
             type="submit"
+            disabled={isSubmitting}
             className="flex min-h-14 w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-pink-600 to-amber-500 px-5 py-4 text-base font-bold text-white shadow-lg shadow-pink-950/20 transition hover:brightness-110 active:scale-[0.98]"
           >
-            Get My Spillr Link
+            {isSubmitting ? "Creating your link..." : "Get My Spillr Link"}
             <Zap size={18} fill="currentColor" />
             <ArrowRight size={18} />
           </button>
