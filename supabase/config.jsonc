@@ -515,5 +515,11 @@
       "import_map": "./functions/submit-message/deno.json",
       "entrypoint": "./functions/submit-message/index.ts",
     },
+    "creator-inbox": {
+      "enabled": true,
+      "verify_jwt": false,
+      "import_map": "./functions/creator-inbox/deno.json",
+      "entrypoint": "./functions/creator-inbox/index.ts",
+    },
   },
 }

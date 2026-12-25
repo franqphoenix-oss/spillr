@@ -1,10 +1,7 @@
-import { isIP } from "node:net";
+import { randomUUID } from "node:crypto";
 
-const MAX_BODY_BYTES = 4096;
-const MAX_NICKNAME_LENGTH = 24;
-const MAX_PROMPT_LENGTH = 120;
-
-const THEMES = ["wrapped26", "rate26", "before27", "xmas26"];
+const MAX_BODY_BYTES = 2048;
+const REQUEST_TIMEOUT_MS = 12000;
 
 function getHeader(req, name) {
   const value = req.headers[name.toLowerCase()];
@@ -22,6 +19,14 @@ function sendJson(res, status, data) {
   return res.status(status).json(data);
 }
 
+function diagnostic(requestId, stage, details = {}) {
+  console.info("[Spillr creator-inbox API]", {
+    requestId,
+    stage,
+    ...details,
+  });
+}
+
 function validateSameOrigin(req) {
   const origin = getHeader(req, "origin");
   const host = getHeader(req, "x-forwarded-host") || getHeader(req, "host");
@@ -35,38 +40,50 @@ function validateSameOrigin(req) {
   if (!origin || !host) return false;
 
   try {
-    const parsedOrigin = new URL(origin);
+    const parsed = new URL(origin);
 
     return (
-      (parsedOrigin.protocol === "https:" ||
-        parsedOrigin.protocol === "http:") &&
-      parsedOrigin.host.toLowerCase() === host.toLowerCase() &&
-      parsedOrigin.origin === `${protocol}://${host}`
+      (parsed.protocol === "https:" || parsed.protocol === "http:") &&
+      parsed.host.toLowerCase() === host.toLowerCase() &&
+      parsed.origin === `${protocol}://${host}`
     );
   } catch {
     return false;
   }
 }
 
-function getTrustedClientIp(req) {
-  const forwarded = getHeader(req, "x-forwarded-for");
+function getCookie(req, cookieName) {
+  const cookieHeader = getHeader(req, "cookie");
 
-  const addresses = forwarded
-    .split(",")
-    .map((value) => value.trim())
-    .filter(Boolean);
+  for (const part of cookieHeader.split(";")) {
+    const separator = part.indexOf("=");
 
-  for (let i = addresses.length - 1; i >= 0; i--) {
-    if (isIP(addresses[i])) return addresses[i];
+    if (separator < 0) continue;
+
+    const name = part.slice(0, separator).trim();
+    const value = part.slice(separator + 1).trim();
+
+    if (name === cookieName) return value;
   }
 
-  return null;
+  return "";
+}
+
+function getOwnerToken(req) {
+  // Prefer the secure production cookie.
+  const secureToken = getCookie(req, "__Host-spillr_session");
+
+  if (secureToken) return secureToken;
+
+  return getCookie(req, "spillr_session");
 }
 
 function getRequestBody(req) {
   let body = req.body;
 
-  if (Buffer.isBuffer(body)) body = body.toString("utf8");
+  if (Buffer.isBuffer(body)) {
+    body = body.toString("utf8");
+  }
 
   if (typeof body === "string") {
     try {
@@ -83,106 +100,103 @@ function getRequestBody(req) {
   return body;
 }
 
-function diagnostic(stage, details = {}) {
-  // Only log explicitly supplied, non-sensitive diagnostic metadata.
-  console.info("[Spillr create-inbox]", stage, details);
-}
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 export default async function handler(req, res) {
-  try {
-    diagnostic("request_received", { method: req.method });
+  const requestId = randomUUID();
 
-    if (req.method !== "POST") {
-      res.setHeader("Allow", "POST");
+  try {
+    const method = String(req.method || "").toUpperCase();
+
+    diagnostic(requestId, "request_received", { method });
+
+    if (!["GET", "PATCH", "DELETE"].includes(method)) {
+      res.setHeader("Allow", "GET, PATCH, DELETE");
 
       return sendJson(res, 405, {
         success: false,
         error: "Method not allowed.",
+        code: "METHOD_NOT_ALLOWED",
+        requestId,
       });
     }
 
     if (!validateSameOrigin(req)) {
-      diagnostic("origin_rejected");
+      diagnostic(requestId, "origin_rejected");
 
       return sendJson(res, 403, {
         success: false,
         error: "Request origin not allowed.",
+        code: "ORIGIN_REJECTED",
+        requestId,
       });
     }
 
-    const contentType = getHeader(req, "content-type").toLowerCase();
+    const ownerToken = getOwnerToken(req);
 
-    if (!contentType.startsWith("application/json")) {
-      return sendJson(res, 415, {
+    if (!ownerToken || !/^[A-Za-z0-9_-]{43}$/.test(ownerToken)) {
+      diagnostic(requestId, "creator_cookie_missing_or_invalid");
+
+      return sendJson(res, 401, {
         success: false,
-        error: "Content-Type must be application/json.",
+        error: "Your creator session is missing. Please recover your inbox.",
+        code: "SESSION_COOKIE_MISSING",
+        requestId,
       });
     }
 
-    const contentLength = Number(getHeader(req, "content-length") || 0);
+    let body;
 
-    if (Number.isFinite(contentLength) && contentLength > MAX_BODY_BYTES) {
-      return sendJson(res, 413, {
-        success: false,
-        error: "Request body is too large.",
-      });
-    }
+    if (method !== "GET") {
+      const contentType = getHeader(req, "content-type").toLowerCase();
 
-    const body = getRequestBody(req);
+      if (!contentType.startsWith("application/json")) {
+        return sendJson(res, 415, {
+          success: false,
+          error: "Content-Type must be application/json.",
+          code: "INVALID_CONTENT_TYPE",
+          requestId,
+        });
+      }
 
-    if (!body) {
-      return sendJson(res, 400, {
-        success: false,
-        error: "Invalid JSON request.",
-      });
-    }
+      body = getRequestBody(req);
 
-    if (Buffer.byteLength(JSON.stringify(body), "utf8") > MAX_BODY_BYTES) {
-      return sendJson(res, 413, {
-        success: false,
-        error: "Request body is too large.",
-      });
-    }
+      if (!body) {
+        return sendJson(res, 400, {
+          success: false,
+          error: "Invalid JSON request.",
+          code: "INVALID_JSON",
+          requestId,
+        });
+      }
 
-    const nickname =
-      typeof body.nickname === "string" ? body.nickname.trim() : "";
+      if (Buffer.byteLength(JSON.stringify(body), "utf8") > MAX_BODY_BYTES) {
+        return sendJson(res, 413, {
+          success: false,
+          error: "Request body is too large.",
+          code: "BODY_TOO_LARGE",
+          requestId,
+        });
+      }
 
-    const theme = body.theme;
+      if (!UUID_PATTERN.test(body.messageId || "")) {
+        return sendJson(res, 400, {
+          success: false,
+          error: "A valid message ID is required.",
+          code: "INVALID_MESSAGE_ID",
+          requestId,
+        });
+      }
 
-    const customPrompt =
-      typeof body.customPrompt === "string" ? body.customPrompt.trim() : "";
-
-    if (nickname.length < 1 || nickname.length > MAX_NICKNAME_LENGTH) {
-      return sendJson(res, 400, {
-        success: false,
-        error: "Nickname must be between 1 and 24 characters.",
-      });
-    }
-
-    if (!THEMES.includes(theme)) {
-      return sendJson(res, 400, {
-        success: false,
-        error: "Please select a valid theme.",
-      });
-    }
-
-    if (customPrompt.length > MAX_PROMPT_LENGTH) {
-      return sendJson(res, 400, {
-        success: false,
-        error: "Your question must not exceed 120 characters.",
-      });
-    }
-
-    const idempotencyKey = getHeader(req, "idempotency-key");
-
-    const uuidPattern =
-      /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-
-    if (!uuidPattern.test(idempotencyKey)) {
-      return sendJson(res, 400, {
-        success: false,
-        error: "A valid request identifier is required.",
-      });
+      if (method === "PATCH" && body.action !== "mark_read") {
+        return sendJson(res, 400, {
+          success: false,
+          error: "Unsupported message action.",
+          code: "INVALID_ACTION",
+          requestId,
+        });
+      }
     }
 
     const supabaseUrl = process.env.SPILLR_SUPABASE_URL;
@@ -190,7 +204,7 @@ export default async function handler(req, res) {
     const proxySecret = process.env.SPILLR_PROXY_SECRET;
 
     if (!supabaseUrl || !publishableKey || !proxySecret) {
-      diagnostic("server_configuration_missing", {
+      diagnostic(requestId, "server_configuration_missing", {
         supabaseUrl: Boolean(supabaseUrl),
         publishableKey: Boolean(publishableKey),
         proxySecret: Boolean(proxySecret),
@@ -199,95 +213,97 @@ export default async function handler(req, res) {
       return sendJson(res, 500, {
         success: false,
         error: "Server configuration is incomplete.",
+        code: "SERVER_CONFIGURATION_MISSING",
+        requestId,
       });
     }
 
     if (proxySecret.length < 32) {
-      diagnostic("proxy_secret_invalid");
+      diagnostic(requestId, "proxy_secret_invalid");
 
       return sendJson(res, 500, {
         success: false,
         error: "Server security configuration is invalid.",
+        code: "INVALID_SERVER_SECURITY",
+        requestId,
       });
     }
 
-    const clientIp = getTrustedClientIp(req);
+    const endpoint = `${supabaseUrl.replace(/\/+$/, "")}/functions/v1/creator-inbox`;
 
-    if (!clientIp) {
-      diagnostic("client_ip_unavailable");
-
-      return sendJson(res, 503, {
-        success: false,
-        error: "Unable to validate this request.",
-      });
-    }
-
-    const endpoint = `${supabaseUrl.replace(/\/+$/, "")}/functions/v1/create-inbox`;
-
-    diagnostic("upstream_request_starting");
+    diagnostic(requestId, "upstream_request_starting");
 
     let upstream;
 
     try {
       upstream = await fetch(endpoint, {
-        method: "POST",
+        method,
         headers: {
           "Content-Type": "application/json",
           apikey: publishableKey,
           Authorization: `Bearer ${publishableKey}`,
           "x-spillr-proxy-secret": proxySecret,
-          "Idempotency-Key": idempotencyKey,
-          "x-forwarded-for": clientIp,
+          "x-spillr-owner-token": ownerToken,
+          "x-spillr-request-id": requestId,
         },
-        body: JSON.stringify({
-          nickname,
-          theme,
-          customPrompt,
-        }),
+        ...(method !== "GET" ? { body: JSON.stringify(body) } : {}),
         cache: "no-store",
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
     } catch (error) {
-      diagnostic("upstream_network_error", {
+      const timedOut =
+        error?.name === "TimeoutError" || error?.name === "AbortError";
+
+      diagnostic(requestId, "upstream_request_failed", {
         name: error?.name,
         message: error?.message,
-        causeName: error?.cause?.name,
         causeCode: error?.cause?.code,
-        causeMessage: error?.cause?.message,
+        timedOut,
       });
 
-      return sendJson(res, 502, {
+      return sendJson(res, timedOut ? 504 : 502, {
         success: false,
-        error: "Unable to reach the creation service. Please retry.",
+        error: timedOut
+          ? "The creator service took too long to respond."
+          : "Unable to reach the creator service.",
+        code: timedOut ? "UPSTREAM_TIMEOUT" : "UPSTREAM_NETWORK_ERROR",
+        requestId,
       });
     }
 
-    diagnostic("upstream_response_received", {
+    diagnostic(requestId, "upstream_response_received", {
       status: upstream.status,
       ok: upstream.ok,
       contentType: upstream.headers.get("content-type") || "unknown",
     });
 
+    const responseText = await upstream.text();
+
     let result;
 
     try {
-      result = await upstream.json();
-    } catch {
-      diagnostic("upstream_invalid_json", {
+      result = JSON.parse(responseText);
+    } catch (error) {
+      diagnostic(requestId, "upstream_invalid_json", {
         status: upstream.status,
+        responseLength: responseText.length,
+        parseError: error instanceof Error ? error.message : String(error),
       });
 
       return sendJson(res, 502, {
         success: false,
-        error: "The creation service returned an invalid response.",
+        error: "The creator service returned an invalid response.",
+        code: "UPSTREAM_INVALID_JSON",
+        requestId,
       });
     }
 
     if (!upstream.ok) {
-      diagnostic("upstream_rejected_request", {
+      diagnostic(requestId, "upstream_rejected_request", {
         status: upstream.status,
-        code: typeof result.code === "string" ? result.code : "none",
+        code: result?.code || "UNKNOWN",
         error:
-          typeof result.error === "string"
+          typeof result?.error === "string"
             ? result.error.slice(0, 180)
             : "Unspecified upstream error",
       });
@@ -295,66 +311,53 @@ export default async function handler(req, res) {
       return sendJson(res, upstream.status, {
         success: false,
         error:
-          typeof result.error === "string"
+          typeof result?.error === "string"
             ? result.error
-            : "Inbox creation failed. Please try again.",
-        ...(typeof result.code === "string" ? { code: result.code } : {}),
+            : "The creator operation failed.",
+        code:
+          typeof result?.code === "string" ? result.code : "UPSTREAM_REJECTED",
+        requestId,
+      });
+    }
+
+    if (result?.success !== true) {
+      diagnostic(requestId, "upstream_success_validation_failed");
+
+      return sendJson(res, 502, {
+        success: false,
+        error: "The creator service returned an unexpected response.",
+        code: "UPSTREAM_RESPONSE_INVALID",
+        requestId,
       });
     }
 
     if (
-      result.success !== true ||
-      typeof result.ownerToken !== "string" ||
-      !/^[A-Za-z0-9_-]{43}$/.test(result.ownerToken) ||
-      typeof result.recoveryPin !== "string" ||
-      !/^\d{6}$/.test(result.recoveryPin) ||
-      typeof result.inbox !== "object" ||
-      result.inbox === null ||
-      typeof result.inbox.slug !== "string" ||
-      typeof result.inbox.nickname !== "string" ||
-      typeof result.inbox.theme !== "string" ||
-      typeof result.inbox.customPrompt !== "string"
+      method === "GET" &&
+      (typeof result.inbox !== "object" ||
+        result.inbox === null ||
+        !Array.isArray(result.messages))
     ) {
-      diagnostic("upstream_response_validation_failed");
+      diagnostic(requestId, "inbox_response_validation_failed");
 
       return sendJson(res, 502, {
         success: false,
-        error: "The creation service returned an incomplete response.",
+        error: "The creator service returned incomplete inbox data.",
+        code: "INCOMPLETE_INBOX_RESPONSE",
+        requestId,
       });
     }
 
-    const forwardedProto = getHeader(req, "x-forwarded-proto")
-      .split(",")[0]
-      .trim();
+    diagnostic(requestId, "request_completed");
 
-    const isSecure =
-      forwardedProto === "https" || Boolean(req.socket?.encrypted);
-
-    const cookieName = isSecure ? "__Host-spillr_session" : "spillr_session";
-
-    const cookieParts = [
-      `${cookieName}=${result.ownerToken}`,
-      "HttpOnly",
-      "SameSite=Lax",
-      "Path=/",
-      "Max-Age=2592000",
-    ];
-
-    if (isSecure) cookieParts.push("Secure");
-
-    res.setHeader("Set-Cookie", cookieParts.join("; "));
-
-    diagnostic("creation_successful");
-
-    return sendJson(res, 201, {
-      success: true,
-      inbox: result.inbox,
-      recoveryPin: result.recoveryPin,
+    return sendJson(res, 200, {
+      ...result,
+      requestId,
     });
   } catch (error) {
-    diagnostic("unexpected_proxy_error", {
+    diagnostic(requestId, "unexpected_proxy_exception", {
       name: error?.name || "UnknownError",
       message: String(error?.message || "Unknown error").slice(0, 250),
+      causeCode: error?.cause?.code,
     });
 
     if (res.headersSent) {
@@ -363,7 +366,9 @@ export default async function handler(req, res) {
 
     return sendJson(res, 500, {
       success: false,
-      error: "An unexpected server error occurred.",
+      error: "An unexpected creator API error occurred.",
+      code: "UNEXPECTED_PROXY_EXCEPTION",
+      requestId,
     });
   }
 }
