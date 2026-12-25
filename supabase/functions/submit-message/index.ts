@@ -166,15 +166,63 @@ export default {
         );
       }
 
+     
       // Resolve the public inbox.
-      const { data: inbox, error: inboxError } =
-        await ctx.supabaseAdmin
+      console.info("[submit-message] inbox_lookup_started", {
+        slug,
+      });
+
+      let inbox: { id: string } | null = null;
+      let inboxError: {
+        code?: string;
+        message?: string;
+        details?: string;
+        hint?: string;
+      } | null = null;
+
+      try {
+        const result = await ctx.supabaseAdmin
           .from("inboxes")
           .select("id")
           .eq("slug", slug)
           .maybeSingle();
 
+        inbox = result.data;
+        inboxError = result.error;
+
+        console.info("[submit-message] inbox_lookup_completed", {
+          found: Boolean(inbox),
+          error: inboxError
+            ? {
+                code: inboxError.code,
+                message: inboxError.message,
+                details: inboxError.details,
+                hint: inboxError.hint,
+              }
+            : null,
+        });
+      } catch (error) {
+        console.error("[submit-message] inbox_lookup_exception", {
+          name: error instanceof Error ? error.name : "UnknownError",
+          message: error instanceof Error
+            ? error.message
+            : String(error),
+        });
+
+        return jsonResponse(
+          { error: "Unable to locate this inbox." },
+          500,
+        );
+      }
+
       if (inboxError) {
+        console.error("[submit-message] inbox_database_error", {
+          code: inboxError.code,
+          message: inboxError.message,
+          details: inboxError.details,
+          hint: inboxError.hint,
+        });
+
         return jsonResponse(
           { error: "Unable to locate this inbox." },
           500,
@@ -182,11 +230,16 @@ export default {
       }
 
       if (!inbox) {
+        console.warn("[submit-message] inbox_not_found", {
+          slug,
+        });
+
         return jsonResponse(
           { error: "This Spillr link does not exist." },
           404,
         );
       }
+
 
       // Hash the IP before storing anything.
       const ipHash = await hmacHex(
