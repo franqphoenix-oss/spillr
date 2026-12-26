@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { X, Sparkles, Download, Image } from "lucide-react";
+import { X, Download, Image } from "lucide-react";
 
 export default function StatusCardModal({ onClose }) {
   const canvasRef = useRef(null);

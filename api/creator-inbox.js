@@ -29,23 +29,30 @@ function diagnostic(requestId, stage, details = {}) {
 
 function validateSameOrigin(req) {
   const origin = getHeader(req, "origin") || getHeader(req, "referer");
+
   const host = getHeader(req, "x-forwarded-host") || getHeader(req, "host");
 
   const forwardedProto = getHeader(req, "x-forwarded-proto")
     .split(",")[0]
-    .trim();
+    .trim()
+    .toLowerCase();
 
   const protocol = forwardedProto || (req.socket?.encrypted ? "https" : "http");
 
   if (!origin || !host) return false;
 
+  if (protocol !== "https" && protocol !== "http") {
+    return false;
+  }
+
   try {
-    const parsed = new URL(origin);
+    const parsedOrigin = new URL(origin);
+    const expectedOrigin = new URL(`${protocol}://${host}`);
 
     return (
-      (parsed.protocol === "https:" || parsed.protocol === "http:") &&
-      parsed.host.toLowerCase() === host.toLowerCase() &&
-      parsed.origin === `${protocol}://${host}`
+      (parsedOrigin.protocol === "https:" ||
+        parsedOrigin.protocol === "http:") &&
+      parsedOrigin.origin === expectedOrigin.origin
     );
   } catch {
     return false;
