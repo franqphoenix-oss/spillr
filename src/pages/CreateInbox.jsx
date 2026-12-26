@@ -7,6 +7,7 @@ import {
   ArrowRight,
   Zap,
   Check,
+  Copy,
 } from "lucide-react";
 
 import CreatorLayout from "../components/layout/CreatorLayout";
@@ -362,7 +363,7 @@ export default function CreateInbox() {
           )}
 
           <div className="rounded-xl border border-amber-400/20 bg-amber-400/10 p-3">
-            {creation.recoveryPin ? (
+            {creation?.recoveryPin ? (
               <>
                 <div className="flex items-center justify-between gap-2">
                   <p className="text-xs font-semibold text-amber-300">
