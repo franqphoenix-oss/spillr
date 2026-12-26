@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useRef, useState, useEffect } from "react";
 import {
   Flame,
   Star,
@@ -52,16 +52,66 @@ export default function CreateInbox() {
   const [customPrompt, setCustomPrompt] = useState(THEMES[0].prompt);
   const [error, setError] = useState("");
 
+  const [pinCopied, setPinCopied] = useState(false);
+
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [creation, setCreation] = useState(null);
   const idempotencyKeyRef = useRef(null);
+
+  useEffect(() => {
+    let active = true;
+
+    async function restoreCreatorSession() {
+      try {
+        const response = await fetch("/api/creator-inbox", {
+          method: "GET",
+          credentials: "same-origin",
+          cache: "no-store",
+          headers: {
+            Accept: "application/json",
+          },
+        });
+
+        if (!response.ok) return;
+
+        const result = await response.json();
+
+        if (result?.success !== true || !result.inbox) return;
+
+        if (active) {
+          setCreation({
+            inbox: result.inbox,
+            recoveryPin: null,
+          });
+        }
+      } catch (error) {
+        console.error("[Spillr session restore]", error);
+      }
+    }
+
+    restoreCreatorSession();
+
+    return () => {
+      active = false;
+    };
+  }, []);
 
   function handleThemeChange(theme) {
     setSelectedTheme(theme.id);
     setCustomPrompt(theme.prompt);
     idempotencyKeyRef.current = null;
-    setCreation(null);
     setError("");
+  }
+
+  async function copyRecoveryPin() {
+    if (!creation?.recoveryPin) return;
+
+    try {
+      await navigator.clipboard.writeText(creation.recoveryPin);
+      setPinCopied(true);
+    } catch {
+      setError("Unable to copy PIN. Please select and copy it manually.");
+    }
   }
 
   async function handleSubmit(event) {
@@ -93,7 +143,6 @@ export default function CreateInbox() {
 
     setIsSubmitting(true);
     setError("");
-    setCreation(null);
 
     try {
       const response = await fetch("/api/create-inbox", {
@@ -128,6 +177,8 @@ export default function CreateInbox() {
         inbox: result.inbox,
         recoveryPin: result.recoveryPin,
       });
+
+      setPinCopied(false);
 
       idempotencyKeyRef.current = null;
     } catch (error) {
@@ -188,7 +239,6 @@ export default function CreateInbox() {
               onChange={(event) => {
                 setNickname(event.target.value);
                 idempotencyKeyRef.current = null;
-                setCreation(null);
                 setError("");
               }}
               maxLength={24}
@@ -279,7 +329,6 @@ export default function CreateInbox() {
                 onChange={(event) => {
                   setCustomPrompt(event.target.value);
                   idempotencyKeyRef.current = null;
-                  setCreation(null);
                   setError("");
                 }}
                 maxLength={120}
@@ -312,40 +361,25 @@ export default function CreateInbox() {
             </div>
           )}
 
-          {creation && (
-            <section
-              role="status"
-              className="space-y-3 rounded-2xl border border-emerald-500/25 bg-emerald-500/10 p-4"
-            >
-              <div>
-                <h2 className="text-base font-bold text-white">
-                  Your Spillr link is ready!
-                </h2>
+          <div className="rounded-xl border border-amber-400/20 bg-amber-400/10 p-3">
+            {creation.recoveryPin ? (
+              <>
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-xs font-semibold text-amber-300">
+                    YOUR RECOVERY PIN
+                  </p>
 
-                <p className="mt-1 text-sm text-zinc-400">
-                  Your creator session has been saved in this browser.
-                </p>
-              </div>
+                  <button
+                    type="button"
+                    onClick={copyRecoveryPin}
+                    className="flex min-h-8 items-center gap-1.5 rounded-lg border border-amber-400/25 px-2.5 text-xs font-bold text-amber-300"
+                  >
+                    {pinCopied ? "Copied!" : "Copy PIN"}
+                    <Copy size={13} />
+                  </button>
+                </div>
 
-              <div>
-                <p className="mb-1 text-xs font-semibold text-zinc-400">
-                  YOUR PERSONAL LINK
-                </p>
-
-                <a
-                  href={`/${creation.inbox.slug}`}
-                  className="break-all text-sm font-bold text-cyan-300 underline"
-                >
-                  {window.location.origin}/{creation.inbox.slug}
-                </a>
-              </div>
-
-              <div className="rounded-xl border border-amber-400/20 bg-amber-400/10 p-3">
-                <p className="text-xs font-semibold text-amber-300">
-                  YOUR RECOVERY PIN
-                </p>
-
-                <p className="mt-1 text-2xl font-black tracking-[0.2em] text-white">
+                <p className="mt-2 text-2xl font-black tracking-[0.2em] text-white">
                   {creation.recoveryPin}
                 </p>
 
@@ -353,9 +387,21 @@ export default function CreateInbox() {
                   Save this PIN somewhere safe. You'll need it if you lose your
                   creator session.
                 </p>
-              </div>
-            </section>
-          )}
+              </>
+            ) : (
+              <>
+                <p className="text-xs font-semibold text-amber-300">
+                  RECOVERY PIN
+                </p>
+
+                <p className="mt-1 text-xs leading-5 text-zinc-400">
+                  Your PIN was shown when this inbox was created. It isn't
+                  available through session restoration, so keep the copy you
+                  saved.
+                </p>
+              </>
+            )}
+          </div>
 
           {/* Primary action */}
           <button

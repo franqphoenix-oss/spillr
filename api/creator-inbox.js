@@ -28,7 +28,7 @@ function diagnostic(requestId, stage, details = {}) {
 }
 
 function validateSameOrigin(req) {
-  const origin = getHeader(req, "origin");
+  const origin = getHeader(req, "origin") || getHeader(req, "referer");
   const host = getHeader(req, "x-forwarded-host") || getHeader(req, "host");
 
   const forwardedProto = getHeader(req, "x-forwarded-proto")
