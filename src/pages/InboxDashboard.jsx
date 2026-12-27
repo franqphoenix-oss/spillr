@@ -4,6 +4,7 @@ import {
   Clock,
   Trash2,
   CheckCheck,
+  Sparkles,
   Gem,
   LockKeyhole,
   MessageCircle,
@@ -11,6 +12,8 @@ import {
   Crown,
   Eye,
 } from "lucide-react";
+
+import { useNavigate } from "react-router-dom";
 
 import CreatorLayout from "../components/layout/CreatorLayout";
 
@@ -28,6 +31,7 @@ function formatMessageTime(timestamp) {
 }
 
 export default function InboxDashboard() {
+  const navigate = useNavigate();
   const [inbox, setInbox] = useState(null);
   const [messages, setMessages] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -410,6 +414,21 @@ export default function InboxDashboard() {
                       </div>
                     </div>
                   </div>
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      navigate("/post-studio", {
+                        state: {
+                          messageText: message.content,
+                        },
+                      })
+                    }
+                    className="mt-3 flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-pink-500 to-orange-400 px-3 py-2.5 text-xs font-black text-white transition hover:brightness-110 active:scale-[0.99]"
+                  >
+                    <Sparkles size={15} />
+                    Create a response post
+                  </button>
 
                   <div className="mt-3 flex items-center justify-between border-t border-zinc-800 pt-2">
                     {!message.read ? (

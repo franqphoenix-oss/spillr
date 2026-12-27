@@ -5,6 +5,7 @@ import InboxDashboard from "./pages/InboxDashboard";
 import PublicSend from "./pages/PublicSend";
 import StatusCard from "./pages/StatusCard";
 import DiamondTrial from "./pages/DiamondTrial";
+import PostStudio from "./pages/PostStudio";
 
 function App() {
   return (
@@ -14,6 +15,7 @@ function App() {
         <Route path="/inbox" element={<InboxDashboard />} />
         <Route path="/status-card" element={<StatusCard />} />
         <Route path="/diamond-trial" element={<DiamondTrial />} />
+        <Route path="/post-studio" element={<PostStudio />} />
         <Route path="/:slug" element={<PublicSend />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
