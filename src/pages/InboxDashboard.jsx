@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Inbox,
   Clock,
@@ -6,7 +6,6 @@ import {
   CheckCheck,
   Gem,
   LockKeyhole,
-  Sparkles,
   MessageCircle,
   Copy,
   Crown,
@@ -15,54 +14,220 @@ import {
 
 import CreatorLayout from "../components/layout/CreatorLayout";
 
-const initialMessages = [
-  {
-    id: 1,
-    content:
-      "I've always admired how you carry yourself. You probably don't even realise how many people look up to you.",
-    time: "Just now",
-    read: false,
-  },
-  {
-    id: 2,
-    content:
-      "There was something I wanted to tell you this year, but I never found the courage. Maybe this is my chance.",
-    time: "2 hours ago",
-    read: false,
-  },
-  {
-    id: 3,
-    content:
-      "You made my 2026 better in ways you probably will never know. Thank you.",
-    time: "Yesterday",
-    read: true,
-  },
-];
+function formatMessageTime(timestamp) {
+  if (!timestamp) return "Unknown time";
 
-function DiamondBadge() {
-  return (
-    <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-cyan-400/25 bg-cyan-400/10 px-2 py-1 text-[10px] font-black text-cyan-300">
-      <Gem size={11} className="fill-cyan-400 text-cyan-400" />
-      DIAMOND
-    </span>
-  );
+  const date = new Date(timestamp);
+
+  if (Number.isNaN(date.getTime())) return "Unknown time";
+
+  return new Intl.DateTimeFormat(undefined, {
+    dateStyle: "medium",
+    timeStyle: "short",
+  }).format(date);
 }
 
 export default function InboxDashboard() {
-  const [messages, setMessages] = useState(initialMessages);
+  const [inbox, setInbox] = useState(null);
+  const [messages, setMessages] = useState([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [isUnauthorized, setIsUnauthorized] = useState(false);
+  const [busyMessageId, setBusyMessageId] = useState(null);
+  const [isCopying, setIsCopying] = useState(false);
+  const [copyFeedback, setCopyFeedback] = useState("");
+
+  useEffect(() => {
+    const controller = new AbortController();
+
+    async function loadInbox() {
+      setIsLoading(true);
+      setError("");
+      setIsUnauthorized(false);
+
+      try {
+        const response = await fetch("/api/creator-inbox", {
+          method: "GET",
+          credentials: "same-origin",
+          cache: "no-store",
+          headers: {
+            Accept: "application/json",
+          },
+          signal: controller.signal,
+        });
+
+        const result = await response.json().catch(() => null);
+
+        if (!response.ok || result?.success !== true) {
+          if (
+            response.status === 401 ||
+            result?.code === "SESSION_EXPIRED" ||
+            result?.code === "SESSION_COOKIE_MISSING"
+          ) {
+            setIsUnauthorized(true);
+            throw new Error(
+              "Your creator session has expired or is missing. Recover your inbox to continue.",
+            );
+          }
+
+          throw new Error(
+            result?.error || "Unable to load your inbox. Please try again.",
+          );
+        }
+
+        if (!result.inbox || !Array.isArray(result.messages)) {
+          throw new Error("The server returned incomplete inbox data.");
+        }
+
+        setInbox(result.inbox);
+
+        setMessages(
+          result.messages.map((message) => ({
+            id: message.id,
+            content: message.body,
+            read: message.is_read,
+            createdAt: message.created_at,
+          })),
+        );
+      } catch (requestError) {
+        if (requestError.name === "AbortError") return;
+
+        console.error("[Spillr inbox loading]", {
+          message: requestError.message,
+        });
+
+        setError(
+          requestError.message ||
+            "Unable to load your inbox. Please try again.",
+        );
+      } finally {
+        if (!controller.signal.aborted) {
+          setIsLoading(false);
+        }
+      }
+    }
+
+    loadInbox();
+
+    return () => {
+      controller.abort();
+    };
+  }, []);
 
   const unreadCount = messages.filter((message) => !message.read).length;
 
-  function markAsRead(id) {
-    setMessages((current) =>
-      current.map((message) =>
-        message.id === id ? { ...message, read: true } : message,
-      ),
-    );
+  async function markAsRead(messageId) {
+    if (busyMessageId) return;
+
+    setBusyMessageId(messageId);
+    setError("");
+
+    try {
+      const response = await fetch("/api/creator-inbox", {
+        method: "PATCH",
+        credentials: "same-origin",
+        cache: "no-store",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify({
+          action: "mark_read",
+          messageId,
+        }),
+      });
+
+      const result = await response.json().catch(() => null);
+
+      if (!response.ok || result?.success !== true) {
+        throw new Error(
+          result?.error || "Unable to mark this message as read.",
+        );
+      }
+
+      setMessages((current) =>
+        current.map((message) =>
+          message.id === messageId ? { ...message, read: true } : message,
+        ),
+      );
+    } catch (requestError) {
+      console.error("[Spillr mark as read]", {
+        message: requestError.message,
+      });
+
+      setError(
+        requestError.message ||
+          "Unable to update this message. Please try again.",
+      );
+    } finally {
+      setBusyMessageId(null);
+    }
   }
 
-  function deleteMessage(id) {
-    setMessages((current) => current.filter((message) => message.id !== id));
+  async function deleteMessage(messageId) {
+    if (busyMessageId) return;
+
+    const confirmed = window.confirm("Delete this message permanently?");
+
+    if (!confirmed) return;
+
+    setBusyMessageId(messageId);
+    setError("");
+
+    try {
+      const response = await fetch("/api/creator-inbox", {
+        method: "DELETE",
+        credentials: "same-origin",
+        cache: "no-store",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify({
+          messageId,
+        }),
+      });
+
+      const result = await response.json().catch(() => null);
+
+      if (!response.ok || result?.success !== true) {
+        throw new Error(result?.error || "Unable to delete this message.");
+      }
+
+      setMessages((current) =>
+        current.filter((message) => message.id !== messageId),
+      );
+    } catch (requestError) {
+      console.error("[Spillr message deletion]", {
+        message: requestError.message,
+      });
+
+      setError(
+        requestError.message ||
+          "Unable to delete this message. Please try again.",
+      );
+    } finally {
+      setBusyMessageId(null);
+    }
+  }
+
+  async function copyCreatorLink() {
+    if (!inbox?.slug || isCopying) return;
+
+    setIsCopying(true);
+    setCopyFeedback("");
+
+    try {
+      const creatorLink = `${window.location.origin}/${inbox.slug}`;
+
+      await navigator.clipboard.writeText(creatorLink);
+
+      setCopyFeedback("Copied!");
+    } catch {
+      setCopyFeedback("Unable to copy link.");
+    } finally {
+      setIsCopying(false);
+    }
   }
 
   return (
@@ -140,17 +305,48 @@ export default function InboxDashboard() {
           </div>
 
           <p className="mt-1 text-xs text-zinc-500">
-            {unreadCount} unread confession{unreadCount === 1 ? "" : "s"}
+            {unreadCount} unread confession
+            {unreadCount === 1 ? "" : "s"}
           </p>
         </div>
 
-        {/* Messages */}
+        {/* Request errors */}
+        {error && (
+          <div
+            role="alert"
+            className="mb-3 rounded-xl border border-amber-500/20 bg-amber-500/10 px-3 py-3 text-xs leading-5 text-amber-300"
+          >
+            {error}
+
+            {isUnauthorized && (
+              <p className="mt-2">
+                Use the PIN option in the header to access inbox recovery.
+              </p>
+            )}
+          </div>
+        )}
+
+        {/* Messages heading */}
         <div className="mb-2 flex items-center justify-between">
           <h2 className="text-sm font-black text-white">Recent confessions</h2>
           <span className="text-[11px] text-zinc-500">Newest first</span>
         </div>
 
-        {messages.length === 0 ? (
+        {/* Loading */}
+        {isLoading ? (
+          <div
+            role="status"
+            className="rounded-2xl border border-zinc-800 bg-zinc-900/60 px-4 py-10 text-center"
+          >
+            <div className="mx-auto mb-3 h-6 w-6 animate-spin rounded-full border-2 border-zinc-700 border-t-pink-400" />
+            <p className="text-sm font-semibold text-zinc-300">
+              Loading your inbox...
+            </p>
+            <p className="mt-1 text-xs text-zinc-500">
+              Retrieving your messages securely.
+            </p>
+          </div>
+        ) : messages.length === 0 ? (
           <div className="rounded-2xl border border-dashed border-zinc-800 bg-zinc-900/50 px-4 py-9 text-center">
             <Inbox size={25} className="mx-auto mb-3 text-zinc-500" />
             <h3 className="font-bold text-white">Your inbox is quiet</h3>
@@ -161,41 +357,42 @@ export default function InboxDashboard() {
           </div>
         ) : (
           <div className="space-y-2.5">
-            {messages.map((message) => (
-              <article
-                key={message.id}
-                className={`rounded-2xl border p-3.5 ${
-                  message.read
-                    ? "border-zinc-800 bg-zinc-900"
-                    : "border-pink-500/30 bg-zinc-900"
-                }`}
-              >
-                <div className="mb-2 flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <span
-                      className={`h-2 w-2 rounded-full ${
-                        message.read ? "bg-zinc-600" : "bg-pink-400"
-                      }`}
-                    />
-                    <span className="text-[11px] font-bold text-zinc-400">
-                      {message.read ? "Read" : "New confession"}
+            {messages.map((message) => {
+              const isBusy = busyMessageId === message.id;
+
+              return (
+                <article
+                  key={message.id}
+                  className={`rounded-2xl border p-3.5 ${
+                    message.read
+                      ? "border-zinc-800 bg-zinc-900"
+                      : "border-pink-500/30 bg-zinc-900"
+                  }`}
+                >
+                  <div className="mb-2 flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <span
+                        className={`h-2 w-2 rounded-full ${
+                          message.read ? "bg-zinc-600" : "bg-pink-400"
+                        }`}
+                      />
+                      <span className="text-[11px] font-bold text-zinc-400">
+                        {message.read ? "Read" : "New confession"}
+                      </span>
+                    </div>
+
+                    <span className="flex shrink-0 items-center gap-1 text-[11px] text-zinc-500">
+                      <Clock size={12} />
+                      {formatMessageTime(message.createdAt)}
                     </span>
                   </div>
 
-                  <span className="flex shrink-0 items-center gap-1 text-[11px] text-zinc-500">
-                    <Clock size={12} />
-                    {message.time}
-                  </span>
-                </div>
+                  <p className="text-[13px] leading-6 text-zinc-200">
+                    {message.content}
+                  </p>
 
-                <p className="text-[13px] leading-6 text-zinc-200">
-                  {message.content}
-                </p>
-
-                {/* Diamond Detective Clues - blurred for Free users */}
-                <div className="relative mt-3 overflow-hidden rounded-xl border border-cyan-400/15 bg-zinc-950/70 px-3 py-2.5">
-                  {/* Clue information stays visible but obscured */}
-                  <div className="pointer-events-none select-none blur-[4px]">
+                  {/* Detective clues are not implemented yet */}
+                  <div className="relative mt-3 overflow-hidden rounded-xl border border-cyan-400/15 bg-zinc-950/70 px-3 py-3">
                     <div className="flex items-center gap-2">
                       <Eye size={14} className="text-cyan-300" />
                       <p className="text-xs font-bold text-zinc-300">
@@ -203,77 +400,87 @@ export default function InboxDashboard() {
                       </p>
                     </div>
 
-                    <div className="mt-2 space-y-1">
-                      <p className="text-[10px] text-zinc-400">
-                        Typing duration: 24 seconds
-                      </p>
-                      <p className="text-[10px] text-zinc-400">
-                        Erased characters: 8
-                      </p>
-                      <p className="text-[10px] text-zinc-400">
-                        Previous visits: 3
-                      </p>
+                    <p className="mt-2 text-[10px] text-zinc-500">
+                      Clues will appear here when available.
+                    </p>
+
+                    <div className="absolute inset-0 flex items-center justify-center bg-zinc-950/35">
+                      <div className="flex items-center gap-1.5 rounded-full border border-cyan-400/20 bg-zinc-900/95 px-3 py-1.5">
+                        <LockKeyhole size={12} className="text-cyan-300" />
+                        <span className="text-[10px] font-black text-cyan-200">
+                          DIAMOND EXCLUSIVE
+                        </span>
+                      </div>
                     </div>
                   </div>
 
-                  {/* Diamond lock overlay */}
-                  <div className="absolute inset-0 flex items-center justify-center bg-zinc-950/35">
-                    <div className="flex items-center gap-1.5 rounded-full border border-cyan-400/20 bg-zinc-900/95 px-3 py-1.5">
-                      <LockKeyhole size={12} className="text-cyan-300" />
-                      <span className="text-[10px] font-black text-cyan-200">
-                        DIAMOND EXCLUSIVE
+                  <div className="mt-3 flex items-center justify-between border-t border-zinc-800 pt-2">
+                    {!message.read ? (
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => markAsRead(message.id)}
+                        className="flex min-h-8 items-center gap-1.5 text-xs font-bold text-pink-400 disabled:opacity-50"
+                      >
+                        <CheckCheck size={14} />
+                        {isBusy ? "Updating..." : "Mark as read"}
+                      </button>
+                    ) : (
+                      <span className="text-[11px] text-zinc-600">
+                        Already read
                       </span>
-                    </div>
-                  </div>
-                </div>
+                    )}
 
-                <div className="mt-3 flex items-center justify-between border-t border-zinc-800 pt-2">
-                  {!message.read ? (
                     <button
                       type="button"
-                      onClick={() => markAsRead(message.id)}
-                      className="flex min-h-8 items-center gap-1.5 text-xs font-bold text-pink-400"
+                      disabled={isBusy}
+                      onClick={() => deleteMessage(message.id)}
+                      aria-label="Delete message"
+                      className="flex min-h-8 items-center gap-1.5 rounded-lg px-2 text-xs font-semibold text-zinc-500 hover:bg-red-500/10 hover:text-red-400 disabled:opacity-50"
                     >
-                      <CheckCheck size={14} />
-                      Mark as read
+                      <Trash2 size={13} />
+                      {isBusy ? "Working..." : "Delete"}
                     </button>
-                  ) : (
-                    <span className="text-[11px] text-zinc-600">
-                      Already read
-                    </span>
-                  )}
-
-                  <button
-                    type="button"
-                    onClick={() => deleteMessage(message.id)}
-                    aria-label="Delete message"
-                    className="flex min-h-8 items-center gap-1.5 rounded-lg px-2 text-xs font-semibold text-zinc-500 hover:bg-red-500/10 hover:text-red-400"
-                  >
-                    <Trash2 size={13} />
-                    Delete
-                  </button>
-                </div>
-              </article>
-            ))}
+                  </div>
+                </article>
+              );
+            })}
           </div>
         )}
 
-        {/* Creator link footer */}
+        {/* Creator link */}
         <div className="mt-4 flex items-center justify-between gap-3 rounded-2xl border border-zinc-800 bg-zinc-900 px-3.5 py-3">
           <div className="flex min-w-0 items-center gap-2">
             <MessageCircle size={17} className="shrink-0 text-pink-400" />
             <div className="min-w-0">
               <p className="text-xs font-bold text-white">Your Spillr link</p>
-              <p className="text-[10px] text-zinc-500">
-                Available after inbox creation
+              <p className="truncate text-[10px] text-zinc-500">
+                {inbox?.slug
+                  ? `${window.location.origin}/${inbox.slug}`
+                  : "Loading creator link..."}
               </p>
             </div>
           </div>
 
-          <span className="shrink-0 rounded-lg border border-zinc-700 px-2.5 py-1.5 text-[11px] font-bold text-zinc-500">
+          <button
+            type="button"
+            disabled={!inbox?.slug || isCopying}
+            onClick={copyCreatorLink}
+            className="flex shrink-0 items-center gap-1.5 rounded-lg border border-zinc-700 px-2.5 py-2 text-[11px] font-bold text-zinc-300 disabled:opacity-40"
+          >
             <Copy size={13} />
-          </span>
+            {isCopying ? "Copying..." : "Copy"}
+          </button>
         </div>
+
+        {copyFeedback && (
+          <p
+            role="status"
+            className="mt-1 text-right text-[10px] text-zinc-500"
+          >
+            {copyFeedback}
+          </p>
+        )}
 
         <p className="mt-2 text-center text-[10px] text-zinc-600">
           Clues appear when available.

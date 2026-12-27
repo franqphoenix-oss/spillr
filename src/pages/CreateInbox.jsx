@@ -54,6 +54,7 @@ export default function CreateInbox() {
   const [error, setError] = useState("");
 
   const [pinCopied, setPinCopied] = useState(false);
+  const [linkCopied, setLinkCopied] = useState(false);
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [creation, setCreation] = useState(null);
@@ -114,6 +115,19 @@ export default function CreateInbox() {
       setPinCopied(true);
     } catch {
       setError("Unable to copy PIN. Please select and copy it manually.");
+    }
+  }
+
+  async function copyCreatorLink() {
+    if (!creation?.inbox?.slug) return;
+
+    const creatorLink = `${window.location.origin}/${creation.inbox.slug}`;
+
+    try {
+      await navigator.clipboard.writeText(creatorLink);
+      setLinkCopied(true);
+    } catch {
+      setError("Unable to copy link. Please copy it manually.");
     }
   }
 
@@ -367,14 +381,42 @@ export default function CreateInbox() {
           )}
 
           {creation && (
-            <div className="rounded-xl border border-amber-400/20 bg-amber-400/10 p-3">
-              {creation.recoveryPin ? (
-                <>
-                  <div className="flex items-center justify-between gap-2">
-                    <p className="text-xs font-semibold text-amber-300">
-                      YOUR RECOVERY PIN
-                    </p>
+            <div className="space-y-3 rounded-2xl border border-zinc-700 bg-zinc-900 p-4">
+              {/* Creator link */}
+              <div className="rounded-xl border border-pink-500/20 bg-pink-500/5 p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-xs font-bold text-pink-300">
+                    YOUR SPILLR LINK
+                  </p>
 
+                  <button
+                    type="button"
+                    onClick={copyCreatorLink}
+                    className="flex min-h-8 items-center gap-1.5 rounded-lg border border-pink-400/25 px-2.5 text-xs font-bold text-pink-300"
+                  >
+                    {linkCopied ? "Copied!" : "Copy Link"}
+                    <Copy size={13} />
+                  </button>
+                </div>
+
+                <p className="mt-2 break-all text-sm font-semibold text-white">
+                  {`${window.location.origin}/${creation.inbox.slug}`}
+                </p>
+
+                <p className="mt-1 text-xs text-zinc-400">
+                  Share this link with friends so they can send you anonymous
+                  messages.
+                </p>
+              </div>
+
+              {/* Recovery PIN */}
+              <div className="rounded-xl border border-amber-400/20 bg-amber-400/5 p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-xs font-bold text-amber-300">
+                    YOUR RECOVERY PIN
+                  </p>
+
+                  {creation.recoveryPin && (
                     <button
                       type="button"
                       onClick={copyRecoveryPin}
@@ -383,30 +425,27 @@ export default function CreateInbox() {
                       {pinCopied ? "Copied!" : "Copy PIN"}
                       <Copy size={13} />
                     </button>
-                  </div>
+                  )}
+                </div>
 
-                  <p className="mt-2 text-2xl font-black tracking-[0.2em] text-white">
-                    {creation.recoveryPin}
-                  </p>
+                {creation.recoveryPin ? (
+                  <>
+                    <p className="mt-2 text-2xl font-black tracking-[0.2em] text-white">
+                      {creation.recoveryPin}
+                    </p>
 
-                  <p className="mt-1 text-xs text-zinc-400">
-                    Save this PIN somewhere safe. You'll need it if you lose
-                    your creator session.
+                    <p className="mt-1 text-xs text-zinc-400">
+                      Keep this PIN somewhere safe. You'll need it if you lose
+                      your creator session.
+                    </p>
+                  </>
+                ) : (
+                  <p className="mt-2 text-xs leading-5 text-zinc-400">
+                    Your PIN was shown when this inbox was created. It cannot be
+                    retrieved through session restoration.
                   </p>
-                </>
-              ) : (
-                <>
-                  <p className="text-xs font-semibold text-amber-300">
-                    RECOVERY PIN
-                  </p>
-
-                  <p className="mt-1 text-xs leading-5 text-zinc-400">
-                    Your PIN was shown when this inbox was created. It isn't
-                    available through session restoration, so keep the copy you
-                    saved.
-                  </p>
-                </>
-              )}
+                )}
+              </div>
             </div>
           )}
 
