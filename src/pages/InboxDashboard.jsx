@@ -36,6 +36,7 @@ export default function InboxDashboard() {
   const [busyMessageId, setBusyMessageId] = useState(null);
   const [isCopying, setIsCopying] = useState(false);
   const [copyFeedback, setCopyFeedback] = useState("");
+  const [messagePendingDeletion, setMessagePendingDeletion] = useState(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -166,10 +167,6 @@ export default function InboxDashboard() {
 
   async function deleteMessage(messageId) {
     if (busyMessageId) return;
-
-    const confirmed = window.confirm("Delete this message permanently?");
-
-    if (!confirmed) return;
 
     setBusyMessageId(messageId);
     setError("");
@@ -434,7 +431,7 @@ export default function InboxDashboard() {
                     <button
                       type="button"
                       disabled={isBusy}
-                      onClick={() => deleteMessage(message.id)}
+                      onClick={() => setMessagePendingDeletion(message)}
                       aria-label="Delete message"
                       className="flex min-h-8 items-center gap-1.5 rounded-lg px-2 text-xs font-semibold text-zinc-500 hover:bg-red-500/10 hover:text-red-400 disabled:opacity-50"
                     >
@@ -486,6 +483,69 @@ export default function InboxDashboard() {
           Clues appear when available.
         </p>
       </section>
+
+      {messagePendingDeletion && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 px-4 backdrop-blur-sm"
+          role="presentation"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) {
+              setMessagePendingDeletion(null);
+            }
+          }}
+        >
+          <section
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="delete-message-title"
+            aria-describedby="delete-message-description"
+            className="w-full max-w-sm rounded-3xl border border-zinc-700 bg-zinc-900 p-5 shadow-2xl"
+          >
+            <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-red-500/10">
+              <Trash2 size={22} className="text-red-400" />
+            </div>
+
+            <h2
+              id="delete-message-title"
+              className="text-lg font-black text-white"
+            >
+              Delete this confession?
+            </h2>
+
+            <p
+              id="delete-message-description"
+              className="mt-2 text-sm leading-6 text-zinc-400"
+            >
+              This message will be permanently removed from your inbox. This
+              action cannot be undone.
+            </p>
+
+            <div className="mt-5 grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setMessagePendingDeletion(null)}
+                className="min-h-11 rounded-xl border border-zinc-700 bg-zinc-800 px-3 text-sm font-bold text-zinc-300"
+              >
+                Cancel
+              </button>
+
+              <button
+                type="button"
+                disabled={busyMessageId !== null}
+                onClick={async () => {
+                  const messageId = messagePendingDeletion.id;
+
+                  setMessagePendingDeletion(null);
+                  await deleteMessage(messageId);
+                }}
+                className="min-h-11 rounded-xl bg-red-500 px-3 text-sm font-black text-white transition hover:bg-red-400 disabled:opacity-50"
+              >
+                Delete permanently
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
     </CreatorLayout>
   );
 }
