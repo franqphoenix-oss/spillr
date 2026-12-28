@@ -33,7 +33,7 @@ const designs = [
     text: "#431407",
     accent: "#9a3412",
     muted: "#7c2d12",
-    panel: "rgba(255, 247, 237, .72)",
+    panel: "rgba(255, 247, 237, .78)",
     motif: "editorial",
     alignment: "left",
     badge: "THE LETTER SERIES",
@@ -170,39 +170,80 @@ const designs = [
   },
 ];
 
+const EXPORT_WIDTH = 1080;
+const EXPORT_HEIGHT = 1440;
+
 function roundedRect(ctx, x, y, width, height, radius) {
   ctx.beginPath();
   ctx.roundRect(x, y, width, height, radius);
   ctx.fill();
 }
 
-function wrapText(ctx, text, maxWidth, maxLines) {
-  const words = String(text || "")
+function wrapText(ctx, value, maxWidth, maxLines) {
+  const words = String(value || "")
+    .replace(/\s+/g, " ")
     .trim()
-    .split(/\s+/);
+    .split(" ")
+    .filter(Boolean);
+
   const lines = [];
   let line = "";
+  let truncated = false;
 
-  for (const word of words) {
+  for (const originalWord of words) {
+    let word = originalWord;
+
+    // Break unusually long words instead of letting them escape the card.
+    while (ctx.measureText(word).width > maxWidth) {
+      let chunk = "";
+
+      for (const character of word) {
+        if (chunk && ctx.measureText(chunk + character).width > maxWidth) {
+          if (line) {
+            lines.push(line);
+            line = "";
+          }
+
+          if (lines.length >= maxLines) {
+            truncated = true;
+            break;
+          }
+
+          lines.push(chunk);
+          chunk = "";
+        }
+
+        chunk += character;
+      }
+
+      if (truncated) break;
+
+      word = chunk;
+      if (!word) break;
+    }
+
+    if (truncated) break;
+
     const candidate = line ? `${line} ${word}` : word;
 
     if (ctx.measureText(candidate).width > maxWidth && line) {
       lines.push(line);
       line = word;
 
-      if (lines.length === maxLines) break;
+      if (lines.length >= maxLines) {
+        truncated = true;
+        break;
+      }
     } else {
       line = candidate;
     }
   }
 
-  if (line && lines.length < maxLines) {
+  if (!truncated && line && lines.length < maxLines) {
     lines.push(line);
   }
 
-  const shownWords = lines.join(" ").split(/\s+/).filter(Boolean).length;
-
-  if (shownWords < words.filter(Boolean).length && lines.length) {
+  if (truncated && lines.length) {
     let last = lines[lines.length - 1];
 
     while (last.length && ctx.measureText(`${last}…`).width > maxWidth) {
@@ -212,38 +253,37 @@ function wrapText(ctx, text, maxWidth, maxLines) {
     lines[lines.length - 1] = `${last.trim()}…`;
   }
 
-  return lines;
+  return { lines, truncated };
 }
 
 function drawMotif(ctx, design) {
-  const accent = design.accent;
-
   ctx.save();
-  ctx.globalAlpha = 0.2;
-  ctx.strokeStyle = accent;
-  ctx.fillStyle = accent;
+
+  ctx.globalAlpha = 0.16;
+  ctx.strokeStyle = design.accent;
+  ctx.fillStyle = design.accent;
   ctx.lineWidth = 4;
 
   if (design.motif === "rings") {
-    [150, 230, 310].forEach((radius) => {
+    [120, 190, 260].forEach((radius) => {
       ctx.beginPath();
-      ctx.arc(930, 260, radius, 0, Math.PI * 2);
+      ctx.arc(930, 220, radius, 0, Math.PI * 2);
       ctx.stroke();
     });
   }
 
   if (design.motif === "grid") {
-    for (let x = 80; x < 1080; x += 100) {
+    for (let x = 80; x < EXPORT_WIDTH; x += 100) {
       ctx.beginPath();
       ctx.moveTo(x, 0);
-      ctx.lineTo(x, 1920);
+      ctx.lineTo(x, EXPORT_HEIGHT);
       ctx.stroke();
     }
 
-    for (let y = 80; y < 1920; y += 100) {
+    for (let y = 80; y < EXPORT_HEIGHT; y += 100) {
       ctx.beginPath();
       ctx.moveTo(0, y);
-      ctx.lineTo(1080, y);
+      ctx.lineTo(EXPORT_WIDTH, y);
       ctx.stroke();
     }
   }
@@ -251,51 +291,46 @@ function drawMotif(ctx, design) {
   if (design.motif === "petals") {
     for (let i = 0; i < 8; i++) {
       ctx.save();
-      ctx.translate(900, 250);
+      ctx.translate(910, 230);
       ctx.rotate((Math.PI * 2 * i) / 8);
+
       ctx.beginPath();
-      ctx.ellipse(0, -100, 38, 110, 0, 0, Math.PI * 2);
+      ctx.ellipse(0, -85, 32, 95, 0, 0, Math.PI * 2);
       ctx.fill();
+
       ctx.restore();
     }
   }
 
   if (design.motif === "sun") {
     ctx.beginPath();
-    ctx.arc(900, 240, 170, 0, Math.PI * 2);
+    ctx.arc(910, 230, 135, 0, Math.PI * 2);
     ctx.fill();
 
     for (let i = 0; i < 12; i++) {
       const angle = (Math.PI * 2 * i) / 12;
+
       ctx.beginPath();
-      ctx.moveTo(900 + Math.cos(angle) * 205, 240 + Math.sin(angle) * 205);
-      ctx.lineTo(900 + Math.cos(angle) * 280, 240 + Math.sin(angle) * 280);
+      ctx.moveTo(910 + Math.cos(angle) * 165, 230 + Math.sin(angle) * 165);
+      ctx.lineTo(910 + Math.cos(angle) * 220, 230 + Math.sin(angle) * 220);
       ctx.stroke();
     }
   }
 
   if (design.motif === "editorial") {
-    ctx.globalAlpha = 0.4;
+    ctx.globalAlpha = 0.3;
     ctx.fillRect(80, 80, 920, 5);
-    ctx.fillRect(80, 1840, 920, 5);
+    ctx.fillRect(80, 1360, 920, 5);
   }
 
   ctx.restore();
 }
 
-function drawWrapped(ctx, text, x, y, maxWidth, maxLines, lineHeight) {
-  const lines = wrapText(ctx, text, maxWidth, maxLines);
+function drawPost(ctx, design, message) {
+  const width = EXPORT_WIDTH;
+  const height = EXPORT_HEIGHT;
 
-  lines.forEach((line, index) => {
-    ctx.fillText(line, x, y + index * lineHeight);
-  });
-}
-
-function drawPost(ctx, design, message, reply) {
-  const width = 1080;
-  const height = 1920;
   const gradient = ctx.createLinearGradient(0, 0, width, height);
-
   gradient.addColorStop(0, design.colors[0]);
   gradient.addColorStop(1, design.colors[1]);
 
@@ -304,58 +339,90 @@ function drawPost(ctx, design, message, reply) {
 
   drawMotif(ctx, design);
 
-  const left = design.alignment === "left";
-  const textX = left ? 150 : width / 2;
-  const align = left ? "left" : "center";
+  const isLeft = design.alignment === "left";
+  const headingX = isLeft ? 150 : width / 2;
+  const headingAlign = isLeft ? "left" : "center";
 
-  ctx.textAlign = align;
+  // Top label.
+  ctx.textAlign = headingAlign;
   ctx.fillStyle = design.accent;
-  ctx.font = "bold 30px Arial";
-  ctx.fillText(design.badge, textX, 190);
+  ctx.font = "bold 28px Arial, sans-serif";
+  ctx.fillText(design.badge, headingX, 225);
 
+  // Main heading.
   ctx.fillStyle = design.text;
-  ctx.font = "bold 66px Arial";
-  ctx.fillText("A MESSAGE.", textX, 300);
+  ctx.font = "bold 68px Arial, sans-serif";
+  ctx.fillText("A MESSAGE.", headingX, 340);
 
-  ctx.fillStyle = design.panel;
-  roundedRect(ctx, 90, 370, 900, 510, 38);
+  // Fit the message into a predictable card area.
+  const messageWidth = 770;
+  let fontSize = 46;
+  let lineHeight = 60;
+  let wrapped;
 
-  ctx.textAlign = "left";
-  ctx.fillStyle = design.accent;
-  ctx.font = "bold 28px Arial";
-  ctx.fillText("ANONYMOUS MESSAGE", 150, 460);
+  while (fontSize >= 34) {
+    ctx.font = `${fontSize}px Georgia, "Times New Roman", serif`;
+    wrapped = wrapText(ctx, message, messageWidth, 10);
 
-  ctx.fillStyle = design.text;
-  ctx.font = "44px Georgia";
-  drawWrapped(ctx, message, 150, 545, 780, 7, 62);
+    if (!wrapped.truncated) break;
 
-  ctx.fillStyle = design.panel;
-  roundedRect(ctx, 90, 940, 900, 570, 38);
+    fontSize -= 2;
+  }
 
-  ctx.fillStyle = design.accent;
-  ctx.font = "bold 28px Arial";
-  ctx.fillText("MY RESPONSE", 150, 1030);
+  ctx.font = `${fontSize}px Georgia, "Times New Roman", serif`;
+  wrapped = wrapText(ctx, message, messageWidth, 10);
 
-  ctx.fillStyle = design.text;
-  ctx.font = "46px Georgia";
-  drawWrapped(
-    ctx,
-    reply || "Your response goes here...",
-    150,
-    1125,
-    780,
-    7,
-    66,
+  const cardHeight = Math.min(
+    740,
+    Math.max(310, 190 + wrapped.lines.length * lineHeight),
   );
 
+  // The card is vertically centred in the available middle section.
+  const regionTop = 420;
+  const regionHeight = 750;
+  const cardTop = regionTop + (regionHeight - cardHeight) / 2;
+
+  // Card background.
+  ctx.fillStyle = design.panel;
+  roundedRect(ctx, 90, cardTop, 900, cardHeight, 42);
+
+  // Subtle card border.
+  ctx.beginPath();
+  ctx.roundRect(90, cardTop, 900, cardHeight, 42);
+  ctx.strokeStyle = `${design.accent}70`;
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  // Message label.
+  ctx.textAlign = "left";
   ctx.fillStyle = design.accent;
+  ctx.font = "bold 27px Arial, sans-serif";
+  ctx.fillText("ANONYMOUS MESSAGE", 150, cardTop + 82);
+
+  // Message typography.
+  ctx.fillStyle = design.text;
+  ctx.font = `${fontSize}px Georgia, "Times New Roman", serif`;
+  ctx.textAlign = isLeft ? "left" : "center";
+
+  const messageX = isLeft ? 150 : width / 2;
+  const messageY =
+    cardTop +
+    155 +
+    Math.max(0, (cardHeight - 190 - wrapped.lines.length * lineHeight) / 2);
+
+  wrapped.lines.forEach((line, index) => {
+    ctx.fillText(line, messageX, messageY + index * lineHeight);
+  });
+
+  // Branding footer.
   ctx.textAlign = "center";
-  ctx.font = "bold 58px Arial";
-  ctx.fillText("SPILLR", width / 2, 1740);
+  ctx.fillStyle = design.accent;
+  ctx.font = "bold 54px Arial, sans-serif";
+  ctx.fillText("SPILLR", width / 2, 1290);
 
   ctx.fillStyle = design.muted;
-  ctx.font = "26px Arial";
-  ctx.fillText("YOUR WORDS. THEIR HONESTY.", width / 2, 1800);
+  ctx.font = "24px Arial, sans-serif";
+  ctx.fillText("YOUR WORDS. THEIR HONESTY.", width / 2, 1340);
 }
 
 function DesignTile({ design, selected, onClick }) {
@@ -378,7 +445,7 @@ function DesignTile({ design, selected, onClick }) {
         }}
       >
         <span
-          className="text-[8px] font-black tracking-widest"
+          className="text-[8px] font-bold tracking-[0.16em]"
           style={{ color: design.accent }}
         >
           {design.badge}
@@ -389,8 +456,15 @@ function DesignTile({ design, selected, onClick }) {
             className="mb-2 h-px w-full opacity-40"
             style={{ background: design.accent }}
           />
-          <p className="text-sm font-black leading-tight">A MESSAGE.</p>
-          <p className="mt-1 text-[9px] opacity-70">MY RESPONSE.</p>
+
+          <p className="text-sm font-bold leading-tight">A MESSAGE.</p>
+
+          <p
+            className="mt-2 line-clamp-2 text-[11px] leading-4"
+            style={{ fontFamily: 'Georgia, "Times New Roman", serif' }}
+          >
+            A note worth sharing.
+          </p>
         </div>
 
         {selected && (
@@ -415,13 +489,12 @@ export default function PostStudio() {
   const navigate = useNavigate();
   const canvasRef = useRef(null);
 
-  // Only the selected message text enters this screen.
+  // Only the selected anonymous message enters this screen.
   const messageText =
     typeof location.state?.messageText === "string"
       ? location.state.messageText
       : "";
 
-  const [reply, setReply] = useState("");
   const [selectedId, setSelectedId] = useState("aurora");
   const [galleryOpen, setGalleryOpen] = useState(false);
   const [feedback, setFeedback] = useState("");
@@ -432,21 +505,23 @@ export default function PostStudio() {
   function createBlob() {
     return new Promise((resolve, reject) => {
       const canvas = canvasRef.current;
+
       if (!canvas) {
         reject(new Error("Image canvas is unavailable."));
         return;
       }
 
       const ctx = canvas.getContext("2d");
+
       if (!ctx) {
         reject(new Error("Image rendering is unavailable."));
         return;
       }
 
-      canvas.width = 1080;
-      canvas.height = 1920;
+      canvas.width = EXPORT_WIDTH;
+      canvas.height = EXPORT_HEIGHT;
 
-      drawPost(ctx, selectedDesign, messageText, reply);
+      drawPost(ctx, selectedDesign, messageText);
 
       canvas.toBlob((blob) => {
         if (!blob) {
@@ -464,7 +539,7 @@ export default function PostStudio() {
     const anchor = document.createElement("a");
 
     anchor.href = url;
-    anchor.download = `spillr-response-${selectedDesign.id}.png`;
+    anchor.download = `spillr-message-${selectedDesign.id}.png`;
 
     document.body.appendChild(anchor);
     anchor.click();
@@ -482,7 +557,7 @@ export default function PostStudio() {
     try {
       const blob = await createBlob();
       await downloadImage(blob);
-      setFeedback("Your Spillr response card is ready.");
+      setFeedback("Your message card is ready.");
     } catch (error) {
       setFeedback(error.message || "Unable to create your image.");
     } finally {
@@ -498,11 +573,10 @@ export default function PostStudio() {
 
     try {
       const blob = await createBlob();
-      const file = new File(
-        [blob],
-        `spillr-response-${selectedDesign.id}.png`,
-        { type: "image/png" },
-      );
+
+      const file = new File([blob], `spillr-message-${selectedDesign.id}.png`, {
+        type: "image/png",
+      });
 
       if (
         navigator.share &&
@@ -511,7 +585,7 @@ export default function PostStudio() {
       ) {
         await navigator.share({
           files: [file],
-          title: "My Spillr response",
+          title: "A message from Spillr",
         });
 
         setFeedback("Share completed.");
@@ -533,10 +607,13 @@ export default function PostStudio() {
       <CreatorLayout activeTab="inbox">
         <section className="mx-auto mt-8 max-w-md rounded-2xl border border-zinc-800 bg-zinc-900 p-6 text-center">
           <MessageSquareText className="mx-auto mb-3 text-pink-400" size={30} />
+
           <h1 className="text-lg font-black text-white">No message selected</h1>
+
           <p className="mt-2 text-sm leading-6 text-zinc-400">
-            Open a confession from your inbox to create a response post.
+            Open a confession from your inbox to create a message card.
           </p>
+
           <button
             type="button"
             onClick={() => navigate("/inbox")}
@@ -566,6 +643,7 @@ export default function PostStudio() {
             <p className="text-[10px] font-black uppercase tracking-[0.18em] text-pink-400">
               Spillr Studio
             </p>
+
             <h1 className="text-xl font-black text-white sm:text-2xl">
               Make it a post.
             </h1>
@@ -580,6 +658,7 @@ export default function PostStudio() {
         <section className="rounded-2xl border border-zinc-800 bg-zinc-900/70 p-4">
           <div className="mb-3 flex items-center gap-2">
             <MessageSquareText size={16} className="text-pink-400" />
+
             <h2 className="text-sm font-bold text-white">
               The anonymous message
             </h2>
@@ -594,38 +673,17 @@ export default function PostStudio() {
           </p>
         </section>
 
-        <section className="rounded-2xl border border-zinc-800 bg-zinc-900/70 p-4">
-          <div className="mb-3 flex items-center gap-2">
-            <MessageSquareText size={16} className="text-pink-400" />
-            <h2 className="text-sm font-bold text-white">Your response</h2>
-          </div>
-
-          <textarea
-            value={reply}
-            onChange={(event) => {
-              setReply(event.target.value);
-              setFeedback("");
-            }}
-            maxLength={320}
-            rows={4}
-            placeholder="Write something worth sharing..."
-            className="w-full resize-y rounded-xl border border-zinc-700 bg-zinc-950 p-3 text-sm leading-6 text-white outline-none placeholder:text-zinc-500 focus:border-pink-500"
-          />
-
-          <p className="mt-1 text-right text-[10px] text-zinc-500">
-            {reply.length}/320
-          </p>
-        </section>
-
         <section className="space-y-3">
           <div className="flex items-center justify-between gap-2">
             <div>
               <div className="flex items-center gap-2">
                 <Palette size={16} className="text-pink-400" />
+
                 <h2 className="text-sm font-bold text-white">
                   Choose your style
                 </h2>
               </div>
+
               <p className="mt-1 text-[11px] text-zinc-500">
                 Twelve different looks. Pick your favourite.
               </p>
@@ -656,16 +714,18 @@ export default function PostStudio() {
           <div className="flex items-center justify-between gap-2">
             <div>
               <h2 className="text-sm font-bold text-white">Live preview</h2>
+
               <p className="mt-1 text-[11px] text-zinc-500">
-                {selectedDesign.name} · Story format
+                {selectedDesign.name} · Portrait format
               </p>
             </div>
-            <span className="text-[10px] text-zinc-500">1080 × 1920</span>
+
+            <span className="text-[10px] text-zinc-500">1080 × 1440</span>
           </div>
 
-          <div className="mx-auto w-full max-w-[320px] rounded-2xl border border-zinc-800 bg-zinc-900 p-2">
+          <div className="mx-auto w-full max-w-[360px] rounded-2xl border border-zinc-800 bg-zinc-900 p-2">
             <div
-              className="relative flex aspect-[9/16] flex-col overflow-hidden rounded-xl p-5"
+              className="relative flex aspect-[3/4] flex-col overflow-hidden rounded-xl p-5"
               style={{
                 background: `linear-gradient(145deg, ${selectedDesign.colors[0]}, ${selectedDesign.colors[1]})`,
                 color: selectedDesign.text,
@@ -677,59 +737,58 @@ export default function PostStudio() {
               />
 
               <div
-                className="relative mb-5 text-[8px] font-black tracking-[0.18em]"
+                className="relative mb-5 text-[8px] font-bold tracking-[0.18em]"
                 style={{ color: selectedDesign.accent }}
               >
                 {selectedDesign.badge}
               </div>
 
-              <h3 className="relative text-2xl font-black tracking-tight">
+              <h3
+                className="relative text-2xl font-black tracking-tight"
+                style={{
+                  textAlign: selectedDesign.alignment,
+                }}
+              >
                 A MESSAGE.
               </h3>
 
               <div
-                className="relative mt-5 rounded-xl border p-3"
+                className="relative my-5 flex flex-1 flex-col justify-center rounded-2xl border p-5"
                 style={{
                   background: selectedDesign.panel,
-                  borderColor: `${selectedDesign.accent}55`,
+                  borderColor: `${selectedDesign.accent}70`,
                 }}
               >
                 <p
-                  className="mb-2 text-[8px] font-black tracking-widest"
+                  className="mb-4 text-[9px] font-bold tracking-[0.16em]"
                   style={{ color: selectedDesign.accent }}
                 >
                   ANONYMOUS MESSAGE
                 </p>
-                <p className="max-h-28 overflow-hidden whitespace-pre-wrap break-words text-xs leading-5">
+
+                <p
+                  className="whitespace-pre-wrap break-words text-sm leading-6"
+                  style={{
+                    fontFamily: 'Georgia, "Times New Roman", serif',
+                    textAlign: selectedDesign.alignment,
+                    display: "-webkit-box",
+                    WebkitBoxOrient: "vertical",
+                    WebkitLineClamp: 10,
+                    overflow: "hidden",
+                  }}
+                >
                   {messageText}
                 </p>
               </div>
 
-              <div
-                className="relative mt-4 rounded-xl border p-3"
-                style={{
-                  background: selectedDesign.panel,
-                  borderColor: `${selectedDesign.accent}55`,
-                }}
-              >
-                <p
-                  className="mb-2 text-[8px] font-black tracking-widest"
-                  style={{ color: selectedDesign.accent }}
-                >
-                  MY RESPONSE
-                </p>
-                <p className="max-h-32 overflow-hidden whitespace-pre-wrap break-words text-sm leading-6">
-                  {reply || "Your response goes here..."}
-                </p>
-              </div>
-
-              <div className="relative mt-auto pt-5 text-center">
+              <div className="relative mt-auto pt-3 text-center">
                 <p
                   className="text-lg font-black tracking-[0.2em]"
                   style={{ color: selectedDesign.accent }}
                 >
                   SPILLR
                 </p>
+
                 <p className="mt-1 text-[8px] tracking-widest opacity-70">
                   YOUR WORDS. THEIR HONESTY.
                 </p>
@@ -756,7 +815,7 @@ export default function PostStudio() {
             className="flex min-h-12 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-pink-500 to-orange-400 px-3 text-xs font-black text-white transition hover:brightness-110 disabled:opacity-50"
           >
             <Share2 size={16} />
-            Share response
+            Share card
           </button>
         </section>
 
