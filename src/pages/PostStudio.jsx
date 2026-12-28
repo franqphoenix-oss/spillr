@@ -394,17 +394,17 @@ function drawPost(ctx, design, message) {
   ctx.stroke();
 
   // Message label.
-  ctx.textAlign = "left";
+  ctx.textAlign = "center";
   ctx.fillStyle = design.accent;
   ctx.font = "bold 27px Arial, sans-serif";
-  ctx.fillText("ANONYMOUS MESSAGE", 150, cardTop + 82);
+  ctx.fillText("ANONYMOUS MESSAGE", width / 2, cardTop + 82);
 
   // Message typography.
   ctx.fillStyle = design.text;
   ctx.font = `${fontSize}px Georgia, "Times New Roman", serif`;
-  ctx.textAlign = isLeft ? "left" : "center";
+  ctx.textAlign = "center";
 
-  const messageX = isLeft ? 150 : width / 2;
+  const messageX = width / 2;
   const messageY =
     cardTop +
     155 +
@@ -761,7 +761,7 @@ export default function PostStudio() {
               >
                 <p
                   className="mb-4 text-[9px] font-bold tracking-[0.16em]"
-                  style={{ color: selectedDesign.accent }}
+                  style={{ color: selectedDesign.accent, textAlign: "center" }}
                 >
                   ANONYMOUS MESSAGE
                 </p>
@@ -770,7 +770,7 @@ export default function PostStudio() {
                   className="whitespace-pre-wrap break-words text-sm leading-6"
                   style={{
                     fontFamily: 'Georgia, "Times New Roman", serif',
-                    textAlign: selectedDesign.alignment,
+                    textAlign: "center",
                     display: "-webkit-box",
                     WebkitBoxOrient: "vertical",
                     WebkitLineClamp: 10,
