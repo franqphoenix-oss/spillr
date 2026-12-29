@@ -57,6 +57,7 @@ export default function CreateInbox() {
   const [linkCopied, setLinkCopied] = useState(false);
 
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isRestoring, setIsRestoring] = useState(true);
   const [creation, setCreation] = useState(null);
   const idempotencyKeyRef = useRef(null);
   const creationRequestVersionRef = useRef(0);
@@ -90,6 +91,10 @@ export default function CreateInbox() {
         }
       } catch (error) {
         console.error("[Spillr session restore]", error);
+      } finally {
+        if (active && restoreVersion === creationRequestVersionRef.current) {
+          setIsRestoring(false);
+        }
       }
     }
 
@@ -212,6 +217,7 @@ export default function CreateInbox() {
       );
     } finally {
       setIsSubmitting(false);
+      setIsRestoring(false);
     }
   }
 
@@ -380,7 +386,37 @@ export default function CreateInbox() {
             </div>
           )}
 
-          {creation && (
+          {isRestoring ? (
+            /* Loading placeholders */
+            <div
+              aria-label="Restoring your creator session"
+              className="space-y-3 rounded-2xl border border-zinc-700 bg-zinc-900 p-4"
+            >
+              {/* Link skeleton */}
+              <div className="animate-pulse rounded-xl border border-pink-500/20 bg-pink-500/5 p-3">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="h-3 w-28 rounded bg-pink-300/15" />
+                  <div className="h-8 w-24 rounded-lg bg-pink-300/10" />
+                </div>
+
+                <div className="mt-3 h-4 w-3/4 rounded bg-zinc-700/70" />
+                <div className="mt-2 h-3 w-5/6 rounded bg-zinc-800" />
+                <div className="mt-1 h-3 w-2/3 rounded bg-zinc-800" />
+              </div>
+
+              {/* PIN skeleton */}
+              <div className="animate-pulse rounded-xl border border-amber-400/20 bg-amber-400/5 p-3">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="h-3 w-32 rounded bg-amber-300/15" />
+                  <div className="h-8 w-24 rounded-lg bg-amber-300/10" />
+                </div>
+
+                <div className="mt-3 h-8 w-36 rounded bg-zinc-700/70" />
+                <div className="mt-2 h-3 w-4/5 rounded bg-zinc-800" />
+              </div>
+            </div>
+          ) : creation ? (
+            /* Active creator session */
             <div className="space-y-3 rounded-2xl border border-zinc-700 bg-zinc-900 p-4">
               {/* Creator link */}
               <div className="rounded-xl border border-pink-500/20 bg-pink-500/5 p-3">
@@ -409,14 +445,14 @@ export default function CreateInbox() {
                 </p>
               </div>
 
-              {/* Recovery PIN */}
-              <div className="rounded-xl border border-amber-400/20 bg-amber-400/5 p-3">
-                <div className="flex items-center justify-between gap-2">
-                  <p className="text-xs font-bold text-amber-300">
-                    YOUR RECOVERY PIN
-                  </p>
+              {/* Recovery PIN: only shown when newly issued */}
+              {creation.recoveryPin ? (
+                <div className="rounded-xl border border-amber-400/20 bg-amber-400/5 p-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-xs font-bold text-amber-300">
+                      YOUR RECOVERY PIN
+                    </p>
 
-                  {creation.recoveryPin && (
                     <button
                       type="button"
                       onClick={copyRecoveryPin}
@@ -425,27 +461,29 @@ export default function CreateInbox() {
                       {pinCopied ? "Copied!" : "Copy PIN"}
                       <Copy size={13} />
                     </button>
-                  )}
-                </div>
+                  </div>
 
-                {creation.recoveryPin ? (
-                  <>
-                    <p className="mt-2 text-2xl font-black tracking-[0.2em] text-white">
-                      {creation.recoveryPin}
-                    </p>
-
-                    <p className="mt-1 text-xs text-zinc-400">
-                      Keep this PIN somewhere safe. You'll need it if you lose
-                      your creator session.
-                    </p>
-                  </>
-                ) : (
-                  <p className="mt-2 text-xs leading-5 text-zinc-400">
-                    Your PIN was shown when this inbox was created. It cannot be
-                    retrieved through session restoration.
+                  <p className="mt-2 text-2xl font-black tracking-[0.2em] text-white">
+                    {creation.recoveryPin}
                   </p>
-                )}
-              </div>
+
+                  <p className="mt-1 text-xs text-zinc-400">
+                    Keep this PIN somewhere safe. You'll need it if you lose
+                    your creator session.
+                  </p>
+                </div>
+              ) : (
+                <p className="px-1 text-xs leading-5 text-zinc-500">
+                  Your recovery PIN is only displayed when it is issued. It
+                  cannot be retrieved through ordinary session restoration.
+                </p>
+              )}
+            </div>
+          ) : (
+            /* No active session */
+            <div className="flex items-center gap-2.5 rounded-xl border border-zinc-800 bg-zinc-900/70 px-3.5 py-3">
+              <span className="h-2 w-2 shrink-0 rounded-full bg-zinc-600" />
+              <p className="text-sm text-zinc-400">No active link</p>
             </div>
           )}
 

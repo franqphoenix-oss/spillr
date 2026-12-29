@@ -721,7 +721,7 @@ export default function StatusCard() {
 
               {nickname.trim() && (
                 <p className="relative mt-8 max-w-full break-words text-sm font-bold">
-                  TO: {nickname.trim()}
+                  {nickname.trim()}
                 </p>
               )}
 
