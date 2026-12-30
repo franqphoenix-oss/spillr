@@ -372,67 +372,6 @@ async function handleRequest(
     }
   }
 
-    try {
-      const result = await ctx.supabaseAdmin
-        .from("messages")
-        .select("id, body, is_read, created_at")
-        .eq("inbox_id", inbox.id)
-        .order("created_at", { ascending: false })
-        .limit(1000);
-
-      if (result.error) {
-        reportDatabaseError(
-          requestId,
-          "messages_query_failed",
-          result.error,
-        );
-
-        return jsonResponse(
-          {
-            success: false,
-            error: "Unable to retrieve your messages.",
-            code: "MESSAGES_QUERY_FAILED",
-            requestId,
-          },
-          500,
-        );
-      }
-
-      diagnostic(requestId, "messages_query_completed", {
-        count: result.data?.length ?? 0,
-      });
-
-      return jsonResponse({
-        success: true,
-        requestId,
-        inbox: {
-          id: inbox.id,
-          slug: inbox.slug,
-          nickname: inbox.nickname,
-          theme: inbox.theme,
-          customPrompt: inbox.custom_prompt ?? "",
-          createdAt: inbox.created_at,
-        },
-        messages: result.data ?? [],
-      });
-    } catch (error) {
-      console.error("[Spillr creator-inbox]", {
-        requestId,
-        stage: "messages_query_exception",
-        message: error instanceof Error ? error.message : String(error),
-      });
-
-      return jsonResponse(
-        {
-          success: false,
-          error: "An unexpected error occurred while retrieving messages.",
-          code: "MESSAGES_QUERY_EXCEPTION",
-          requestId,
-        },
-        500,
-      );
-    }
-  }
 
   // PATCH and DELETE require a JSON message ID.
   let payload: unknown;
