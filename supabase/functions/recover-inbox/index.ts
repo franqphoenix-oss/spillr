@@ -426,8 +426,16 @@ export default {
           );
 
         if (error) {
-          throw new Error("Recovery database operation failed");
-        }
+          console.error("[Spillr recovery RPC]", {
+            requestId,
+            code: error.code,
+            message: error.message,
+            details: error.details,
+            hint: error.hint,
+        });
+
+  throw new Error("Recovery database operation failed");
+}
 
         if (!Array.isArray(data) || data.length !== 1) {
           throw new Error("Unexpected recovery RPC response");
