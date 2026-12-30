@@ -133,14 +133,14 @@ BEGIN
     END IF;
 
     -- Successful recovery: rotate both credentials.
-    UPDATE public.inboxes
-    SET
-        recovery_pin_hash = p_new_pin_hash,
-        owner_token_hash = p_new_owner_token_hash,
-        owner_token_expires_at = now() + interval '30 days',
-        owner_token_version = owner_token_version + 1
-    WHERE id = p_inbox_id
-    RETURNING owner_token_version INTO v_current_version;
+   UPDATE public.inboxes AS i
+SET
+    recovery_pin_hash = p_new_pin_hash,
+    owner_token_hash = p_new_owner_token_hash,
+    owner_token_expires_at = now() + interval '30 days',
+    owner_token_version = i.owner_token_version + 1
+WHERE i.id = p_inbox_id
+RETURNING i.owner_token_version INTO v_current_version;
 
     -- Reset the rate limit after successful recovery.
     UPDATE public.spillr_recovery_rate_limits
