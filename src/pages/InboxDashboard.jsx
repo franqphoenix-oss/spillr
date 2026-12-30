@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Inbox,
   Clock,
@@ -11,6 +11,7 @@ import {
   Copy,
   Crown,
   Eye,
+  Timer,
 } from "lucide-react";
 
 import { useNavigate } from "react-router-dom";
@@ -30,6 +31,18 @@ function formatMessageTime(timestamp) {
   }).format(date);
 }
 
+function formatCountdown(milliseconds) {
+  const totalSeconds = Math.max(0, Math.floor(milliseconds / 1000));
+
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+
+  return [hours, minutes, seconds]
+    .map((value) => String(value).padStart(2, "0"))
+    .join(":");
+}
+
 export default function InboxDashboard() {
   const navigate = useNavigate();
   const [inbox, setInbox] = useState(null);
@@ -41,6 +54,13 @@ export default function InboxDashboard() {
   const [isCopying, setIsCopying] = useState(false);
   const [copyFeedback, setCopyFeedback] = useState("");
   const [messagePendingDeletion, setMessagePendingDeletion] = useState(null);
+
+  const [diamondAccess, setDiamondAccess] = useState(null);
+  const [activeDiamondSlide, setActiveDiamondSlide] = useState(0);
+  const [showDiamondCountdown, setShowDiamondCountdown] = useState(false);
+  const [currentTime, setCurrentTime] = useState(Date.now());
+
+  const touchStartX = useRef(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -118,6 +138,98 @@ export default function InboxDashboard() {
       controller.abort();
     };
   }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+
+    async function loadDiamondAccess() {
+      try {
+        const response = await fetch("/api/developer-access", {
+          method: "GET",
+          credentials: "same-origin",
+          cache: "no-store",
+          headers: {
+            Accept: "application/json",
+          },
+          signal: controller.signal,
+        });
+
+        const result = await response.json().catch(() => null);
+
+        if (!response.ok || result?.success !== true) {
+          throw new Error("Unable to retrieve Diamond access.");
+        }
+
+        setDiamondAccess(result.access);
+      } catch (requestError) {
+        if (requestError.name === "AbortError") return;
+
+        console.error("[Spillr Diamond access]", {
+          message: requestError.message,
+        });
+      }
+    }
+
+    loadDiamondAccess();
+
+    return () => controller.abort();
+  }, []);
+
+  const diamondExpiry = diamondAccess?.expiresAt
+    ? new Date(diamondAccess.expiresAt).getTime()
+    : null;
+
+  const hasValidExpiry =
+    Number.isFinite(diamondExpiry) && diamondExpiry > currentTime;
+
+  const hasDiamondAccess =
+    diamondAccess?.hasAccess === true && (!diamondExpiry || hasValidExpiry);
+
+  const diamondCountdown = hasValidExpiry
+    ? formatCountdown(diamondExpiry - currentTime)
+    : "00:00:00";
+
+  const isTrial = diamondAccess?.source === "trial";
+
+  useEffect(() => {
+    const interval = window.setInterval(() => {
+      if (document.visibilityState === "visible") {
+        setActiveDiamondSlide((current) => (current + 1) % 3);
+      }
+    }, 4500);
+
+    return () => window.clearInterval(interval);
+  }, []);
+
+  useEffect(() => {
+    if (!hasValidExpiry) return;
+
+    const interval = window.setInterval(() => {
+      setCurrentTime(Date.now());
+    }, 1000);
+
+    return () => window.clearInterval(interval);
+  }, [hasValidExpiry]);
+
+  function changeDiamondSlide(direction) {
+    setActiveDiamondSlide((current) => (current + direction + 3) % 3);
+  }
+
+  function handleDiamondTouchStart(event) {
+    touchStartX.current = event.touches[0].clientX;
+  }
+
+  function handleDiamondTouchEnd(event) {
+    if (touchStartX.current === null) return;
+
+    const difference = touchStartX.current - event.changedTouches[0].clientX;
+
+    touchStartX.current = null;
+
+    if (Math.abs(difference) < 45) return;
+
+    changeDiamondSlide(difference > 0 ? 1 : -1);
+  }
 
   const unreadCount = messages.filter((message) => !message.read).length;
 
@@ -234,60 +346,177 @@ export default function InboxDashboard() {
   return (
     <CreatorLayout activeTab="inbox" messageCount={unreadCount}>
       <section className="mx-auto w-full max-w-md pb-5">
-        {/* Diamond banners */}
-        <div className="mb-4 space-y-2">
-          <div className="relative overflow-hidden rounded-2xl border border-amber-300/25 bg-gradient-to-r from-amber-300/15 via-zinc-900 to-cyan-400/10 px-3.5 py-3">
-            <div className="flex items-center gap-3">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-300/10">
-                <Gem size={20} className="fill-amber-300 text-amber-300" />
-              </div>
-
-              <div className="min-w-0 flex-1">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <h2 className="text-sm font-black text-white">
-                    Free Diamond Trial
-                  </h2>
-                  <span className="text-[10px] font-bold text-amber-300">
-                    2 HOURS
-                  </span>
-                </div>
-                <p className="mt-0.5 text-xs text-zinc-400">
-                  Explore every Diamond feature.
-                </p>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => (window.location.href = "/diamond-trial")}
-                className="shrink-0 rounded-xl bg-gradient-to-r from-amber-300 to-cyan-400 px-3 py-2 text-xs font-black text-zinc-950 transition hover:brightness-110"
+        {/* Diamond carousel */}
+        <section className="mb-4">
+          <div
+            className="overflow-hidden rounded-2xl border border-amber-300/20 bg-gradient-to-r from-amber-300/10 via-zinc-900 to-cyan-400/10"
+            onTouchStart={handleDiamondTouchStart}
+            onTouchEnd={handleDiamondTouchEnd}
+          >
+            <div className="overflow-hidden">
+              <div
+                className="flex transition-transform duration-500 ease-out motion-reduce:transition-none"
+                style={{
+                  transform: `translateX(-${activeDiamondSlide * 100}%)`,
+                }}
               >
-                Explore
-              </button>
+                {/* Slide 1: Trial / current access */}
+                <div className="w-full shrink-0 px-3.5 py-3">
+                  <div className="flex items-center gap-3">
+                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-300/10">
+                      <Gem
+                        size={20}
+                        className="fill-amber-300 text-amber-300"
+                      />
+                    </div>
+
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <h2 className="text-sm font-black text-white">
+                          {diamondAccess === null
+                            ? "Diamond access"
+                            : hasDiamondAccess
+                              ? isTrial
+                                ? "Free Diamond Trial"
+                                : "Spillr Diamond Active"
+                              : "Explore Spillr Diamond"}
+                        </h2>
+
+                        {isTrial && hasDiamondAccess && (
+                          <span className="text-[10px] font-bold text-amber-300">
+                            FREE TRIAL
+                          </span>
+                        )}
+                      </div>
+
+                      <p className="mt-0.5 text-xs text-zinc-400">
+                        {diamondAccess === null
+                          ? "Checking your access..."
+                          : hasDiamondAccess
+                            ? isTrial
+                              ? "Explore every Diamond feature."
+                              : "Your Diamond features are unlocked."
+                            : "Discover everything Diamond offers."}
+                      </p>
+
+                      {showDiamondCountdown && hasValidExpiry && (
+                        <p className="mt-2 font-mono text-sm font-bold tracking-wider text-amber-300">
+                          {diamondCountdown}
+                        </p>
+                      )}
+                    </div>
+
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => navigate("/diamond-trial")}
+                        className="rounded-xl bg-gradient-to-r from-amber-300 to-cyan-400 px-3 py-2 text-xs font-black text-zinc-950 transition hover:brightness-110 active:scale-95"
+                      >
+                        Explore
+                      </button>
+
+                      {hasValidExpiry && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setShowDiamondCountdown((current) => !current)
+                          }
+                          aria-label={
+                            showDiamondCountdown
+                              ? "Hide Diamond countdown"
+                              : "Show Diamond countdown"
+                          }
+                          aria-expanded={showDiamondCountdown}
+                          className={`flex h-9 w-9 items-center justify-center rounded-xl border transition ${
+                            showDiamondCountdown
+                              ? "border-amber-300/40 bg-amber-300/15 text-amber-300"
+                              : "border-zinc-700 bg-zinc-900/70 text-zinc-400 hover:text-amber-300"
+                          }`}
+                        >
+                          <Timer size={17} />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Slide 2: Diamond membership */}
+                <div className="w-full shrink-0 px-3.5 py-3">
+                  <div className="flex items-center gap-3">
+                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-cyan-400/10">
+                      <Crown size={20} className="text-cyan-300" />
+                    </div>
+
+                    <div className="min-w-0 flex-1">
+                      <h2 className="text-sm font-black text-white">
+                        Spillr Diamond
+                      </h2>
+
+                      <p className="mt-0.5 text-xs text-zinc-400">
+                        More insight. More ways to express yourself.
+                      </p>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => navigate("/diamond-trial")}
+                      className="shrink-0 rounded-xl bg-gradient-to-r from-cyan-400 to-blue-500 px-3 py-2 text-xs font-black text-zinc-950 transition hover:brightness-110 active:scale-95"
+                    >
+                      Explore
+                    </button>
+                  </div>
+                </div>
+
+                {/* Slide 3: Detective clues */}
+                <div className="w-full shrink-0 px-3.5 py-3">
+                  <div className="flex items-center gap-3">
+                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-pink-500/10">
+                      <Eye size={20} className="text-pink-400" />
+                    </div>
+
+                    <div className="min-w-0 flex-1">
+                      <h2 className="text-sm font-black text-white">
+                        Detective Clues
+                      </h2>
+
+                      <p className="mt-0.5 text-xs text-zinc-400">
+                        Discover more about your confessions.
+                      </p>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => navigate("/diamond-trial")}
+                      className="shrink-0 rounded-xl bg-gradient-to-r from-pink-500 to-orange-400 px-3 py-2 text-xs font-black text-white transition hover:brightness-110 active:scale-95"
+                    >
+                      Explore
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Carousel indicators */}
+            <div className="flex items-center justify-center gap-2 pb-2.5">
+              {[0, 1, 2].map((index) => (
+                <button
+                  key={index}
+                  type="button"
+                  onClick={() => setActiveDiamondSlide(index)}
+                  aria-label={`Show Diamond slide ${index + 1}`}
+                  aria-current={
+                    activeDiamondSlide === index ? "true" : undefined
+                  }
+                  className={`h-1.5 rounded-full transition-all duration-300 ${
+                    activeDiamondSlide === index
+                      ? "w-5 bg-amber-300"
+                      : "w-1.5 bg-zinc-600 hover:bg-zinc-400"
+                  }`}
+                />
+              ))}
             </div>
           </div>
-
-          <div className="overflow-hidden rounded-2xl border border-cyan-400/25 bg-gradient-to-r from-cyan-400/10 via-zinc-900 to-blue-500/10 px-3.5 py-3">
-            <div className="flex items-center gap-3">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-cyan-400/10">
-                <Crown size={20} className="text-cyan-300" />
-              </div>
-
-              <div className="min-w-0 flex-1">
-                <h2 className="text-sm font-black text-white">
-                  Spillr Diamond
-                </h2>
-                <p className="mt-0.5 text-xs text-zinc-400">
-                  Pay once. Keep VIP forever.
-                </p>
-              </div>
-
-              <div className="shrink-0 text-right">
-                <p className="text-xl font-black text-amber-300">₦400</p>
-                <p className="text-[10px] text-zinc-500">Lifetime</p>
-              </div>
-            </div>
-          </div>
-        </div>
+        </section>
 
         {/* Inbox heading */}
         <div className="mb-4">
