@@ -243,10 +243,134 @@ async function handleRequest(
 
   // All subsequent message operations use this inbox ID.
   // The browser cannot override it.
-  if (method === "GET") {
+   if (method === "GET") {
+    const url = new URL(req.url);
+
+    if (url.searchParams.get("sync") === "1") {
+      try {
+        const [totalResult, unreadResult, latestResult] = await Promise.all([
+          ctx.supabaseAdmin
+            .from("messages")
+            .select("id", { count: "exact", head: true })
+            .eq("inbox_id", inbox.id),
+
+          ctx.supabaseAdmin
+            .from("messages")
+            .select("id", { count: "exact", head: true })
+            .eq("inbox_id", inbox.id)
+            .eq("is_read", false),
+
+          ctx.supabaseAdmin
+            .from("messages")
+            .select("created_at")
+            .eq("inbox_id", inbox.id)
+            .order("created_at", { ascending: false })
+            .limit(1),
+        ]);
+
+        const error =
+          totalResult.error ||
+          unreadResult.error ||
+          latestResult.error;
+
+        if (error) {
+          reportDatabaseError(requestId, "inbox_sync_failed", error);
+
+          return jsonResponse({
+            success: false,
+            error: "Unable to check inbox updates.",
+            code: "INBOX_SYNC_FAILED",
+            requestId,
+          }, 500);
+        }
+
+        return jsonResponse({
+          success: true,
+          requestId,
+          sync: {
+            total: totalResult.count ?? 0,
+            unread: unreadResult.count ?? 0,
+            latestCreatedAt: latestResult.data?.[0]?.created_at ?? null,
+          },
+        });
+      } catch (error) {
+        console.error("[Spillr creator-inbox]", {
+          requestId,
+          stage: "inbox_sync_exception",
+          message: error instanceof Error ? error.message : String(error),
+        });
+
+        return jsonResponse({
+          success: false,
+          error: "Unable to check inbox updates.",
+          code: "INBOX_SYNC_EXCEPTION",
+          requestId,
+        }, 500);
+      }
+    }
+
     diagnostic(requestId, "messages_query_started", {
       inboxId: inbox.id,
     });
+
+    try {
+      const result = await ctx.supabaseAdmin
+        .from("messages")
+        .select("id, body, is_read, created_at")
+        .eq("inbox_id", inbox.id)
+        .order("created_at", { ascending: false })
+        .limit(1000);
+
+      if (result.error) {
+        reportDatabaseError(
+          requestId,
+          "messages_query_failed",
+          result.error,
+        );
+
+        return jsonResponse({
+          success: false,
+          error: "Unable to retrieve your messages.",
+          code: "MESSAGES_QUERY_FAILED",
+          requestId,
+        }, 500);
+      }
+
+      const messages = result.data ?? [];
+
+      return jsonResponse({
+        success: true,
+        requestId,
+        inbox: {
+          id: inbox.id,
+          slug: inbox.slug,
+          nickname: inbox.nickname,
+          theme: inbox.theme,
+          customPrompt: inbox.custom_prompt ?? "",
+          createdAt: inbox.created_at,
+        },
+        sync: {
+          total: messages.length,
+          unread: messages.filter((message: any) => !message.is_read).length,
+          latestCreatedAt: messages[0]?.created_at ?? null,
+        },
+        messages,
+      });
+    } catch (error) {
+      console.error("[Spillr creator-inbox]", {
+        requestId,
+        stage: "messages_query_exception",
+        message: error instanceof Error ? error.message : String(error),
+      });
+
+      return jsonResponse({
+        success: false,
+        error: "An unexpected error occurred while retrieving messages.",
+        code: "MESSAGES_QUERY_EXCEPTION",
+        requestId,
+      }, 500);
+    }
+  }
 
     try {
       const result = await ctx.supabaseAdmin

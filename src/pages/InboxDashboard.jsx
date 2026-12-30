@@ -18,6 +18,31 @@ import { useNavigate } from "react-router-dom";
 
 import CreatorLayout from "../components/layout/CreatorLayout";
 
+const INBOX_POLL_INTERVAL_MS = 4000;
+
+// Shared across route unmounts, but never written to browser storage.
+let cachedInboxSnapshot = null;
+let cachedInboxSync = null;
+
+function mapInboxMessages(messages) {
+  return messages.map((message) => ({
+    id: message.id,
+    content: message.body,
+    read: message.is_read,
+    createdAt: message.created_at,
+  }));
+}
+
+function sameInboxSync(a, b) {
+  return (
+    a &&
+    b &&
+    a.total === b.total &&
+    a.unread === b.unread &&
+    a.latestCreatedAt === b.latestCreatedAt
+  );
+}
+
 function formatMessageTime(timestamp) {
   if (!timestamp) return "Unknown time";
 
@@ -60,24 +85,32 @@ export default function InboxDashboard() {
   const [showDiamondCountdown, setShowDiamondCountdown] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
 
+  const [isSyncing, setIsSyncing] = useState(false);
+
   const touchStartX = useRef(null);
 
   useEffect(() => {
     const controller = new AbortController();
 
     async function loadInbox() {
-      setIsLoading(true);
       setError("");
       setIsUnauthorized(false);
+
+      if (cachedInboxSnapshot) {
+        setInbox(cachedInboxSnapshot.inbox);
+        setMessages(cachedInboxSnapshot.messages);
+        setIsLoading(false);
+        return;
+      }
+
+      setIsLoading(true);
 
       try {
         const response = await fetch("/api/creator-inbox", {
           method: "GET",
           credentials: "same-origin",
           cache: "no-store",
-          headers: {
-            Accept: "application/json",
-          },
+          headers: { Accept: "application/json" },
           signal: controller.signal,
         });
 
@@ -104,16 +137,17 @@ export default function InboxDashboard() {
           throw new Error("The server returned incomplete inbox data.");
         }
 
-        setInbox(result.inbox);
+        const mappedMessages = mapInboxMessages(result.messages);
 
-        setMessages(
-          result.messages.map((message) => ({
-            id: message.id,
-            content: message.body,
-            read: message.is_read,
-            createdAt: message.created_at,
-          })),
-        );
+        cachedInboxSnapshot = {
+          inbox: result.inbox,
+          messages: mappedMessages,
+        };
+
+        cachedInboxSync = result.sync ?? null;
+
+        setInbox(result.inbox);
+        setMessages(mappedMessages);
       } catch (requestError) {
         if (requestError.name === "AbortError") return;
 
@@ -134,10 +168,106 @@ export default function InboxDashboard() {
 
     loadInbox();
 
-    return () => {
-      controller.abort();
-    };
+    return () => controller.abort();
   }, []);
+
+  useEffect(() => {
+    if (!inbox?.id) return;
+
+    let stopped = false;
+    let running = false;
+
+    async function synchronizeInbox() {
+      if (stopped || running || document.visibilityState !== "visible") {
+        return;
+      }
+
+      running = true;
+
+      try {
+        const response = await fetch("/api/creator-inbox?sync=1", {
+          method: "GET",
+          credentials: "same-origin",
+          cache: "no-store",
+          headers: { Accept: "application/json" },
+        });
+
+        const result = await response.json().catch(() => null);
+
+        if (!response.ok || result?.success !== true) {
+          if (response.status === 401) {
+            cachedInboxSnapshot = null;
+            cachedInboxSync = null;
+            setMessages([]);
+            setInbox(null);
+            setIsUnauthorized(true);
+            setError("Your creator session has expired. Recover your inbox.");
+          }
+
+          return;
+        }
+
+        if (sameInboxSync(cachedInboxSync, result.sync)) return;
+
+        setIsSyncing(true);
+
+        const fullResponse = await fetch("/api/creator-inbox", {
+          method: "GET",
+          credentials: "same-origin",
+          cache: "no-store",
+          headers: { Accept: "application/json" },
+        });
+
+        const fullResult = await fullResponse.json().catch(() => null);
+
+        if (
+          !fullResponse.ok ||
+          fullResult?.success !== true ||
+          !fullResult.inbox ||
+          !Array.isArray(fullResult.messages)
+        ) {
+          throw new Error("Unable to refresh inbox messages.");
+        }
+
+        if (stopped) return;
+
+        const mappedMessages = mapInboxMessages(fullResult.messages);
+
+        cachedInboxSnapshot = {
+          inbox: fullResult.inbox,
+          messages: mappedMessages,
+        };
+
+        cachedInboxSync = fullResult.sync ?? result.sync;
+
+        setInbox(fullResult.inbox);
+        setMessages(mappedMessages);
+        setError("");
+      } catch (requestError) {
+        if (!stopped) {
+          console.error("[Spillr inbox sync]", {
+            message: requestError.message,
+          });
+        }
+      } finally {
+        running = false;
+
+        if (!stopped) {
+          setIsSyncing(false);
+        }
+      }
+    }
+
+    const interval = window.setInterval(
+      synchronizeInbox,
+      INBOX_POLL_INTERVAL_MS,
+    );
+
+    return () => {
+      stopped = true;
+      window.clearInterval(interval);
+    };
+  }, [inbox?.id]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -262,11 +392,24 @@ export default function InboxDashboard() {
         );
       }
 
-      setMessages((current) =>
-        current.map((message) =>
+      setMessages((current) => {
+        const updated = current.map((message) =>
           message.id === messageId ? { ...message, read: true } : message,
-        ),
-      );
+        );
+
+        if (cachedInboxSnapshot) {
+          cachedInboxSnapshot.messages = updated;
+        }
+
+        if (cachedInboxSync) {
+          cachedInboxSync = {
+            ...cachedInboxSync,
+            unread: Math.max(0, cachedInboxSync.unread - 1),
+          };
+        }
+
+        return updated;
+      });
     } catch (requestError) {
       console.error("[Spillr mark as read]", {
         message: requestError.message,
@@ -307,9 +450,31 @@ export default function InboxDashboard() {
         throw new Error(result?.error || "Unable to delete this message.");
       }
 
-      setMessages((current) =>
-        current.filter((message) => message.id !== messageId),
-      );
+      setMessages((current) => {
+        const deletedMessage = current.find(
+          (message) => message.id === messageId,
+        );
+
+        const updated = current.filter((message) => message.id !== messageId);
+
+        if (cachedInboxSnapshot) {
+          cachedInboxSnapshot.messages = updated;
+        }
+
+        if (cachedInboxSync) {
+          cachedInboxSync = {
+            ...cachedInboxSync,
+            total: Math.max(0, cachedInboxSync.total - 1),
+            unread: Math.max(
+              0,
+              cachedInboxSync.unread -
+                (deletedMessage && !deletedMessage.read ? 1 : 0),
+            ),
+          };
+        }
+
+        return updated;
+      });
     } catch (requestError) {
       console.error("[Spillr message deletion]", {
         message: requestError.message,
@@ -558,7 +723,21 @@ export default function InboxDashboard() {
 
         {/* Messages heading */}
         <div className="mb-2 flex items-center justify-between">
-          <h2 className="text-sm font-black text-white">Recent confessions</h2>
+          <div className="flex items-center gap-2">
+            <h2 className="text-sm font-black text-white">
+              Recent confessions
+            </h2>
+
+            {isSyncing && (
+              <span
+                role="status"
+                className="flex items-center gap-1 text-[10px] text-cyan-300"
+              >
+                <span className="h-2 w-2 animate-pulse rounded-full bg-cyan-300" />
+                Updating
+              </span>
+            )}
+          </div>
           <span className="text-[11px] text-zinc-500">Newest first</span>
         </div>
 

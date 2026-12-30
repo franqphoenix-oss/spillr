@@ -236,7 +236,11 @@ export default async function handler(req, res) {
       });
     }
 
-    const endpoint = `${supabaseUrl.replace(/\/+$/, "")}/functions/v1/creator-inbox`;
+    const isSyncRequest = method === "GET" && req.query?.sync === "1";
+
+    const endpoint =
+      `${supabaseUrl.replace(/\/+$/, "")}/functions/v1/creator-inbox` +
+      (isSyncRequest ? "?sync=1" : "");
 
     diagnostic(requestId, "upstream_request_starting");
 
@@ -340,9 +344,14 @@ export default async function handler(req, res) {
 
     if (
       method === "GET" &&
-      (typeof result.inbox !== "object" ||
-        result.inbox === null ||
-        !Array.isArray(result.messages))
+      (isSyncRequest
+        ? typeof result.sync !== "object" ||
+          result.sync === null ||
+          typeof result.sync.total !== "number" ||
+          typeof result.sync.unread !== "number"
+        : typeof result.inbox !== "object" ||
+          result.inbox === null ||
+          !Array.isArray(result.messages))
     ) {
       diagnostic(requestId, "inbox_response_validation_failed");
 
