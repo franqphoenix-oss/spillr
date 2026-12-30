@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Download,
   Image,
@@ -213,19 +213,13 @@ const templates = [
 
 const STORAGE_KEY = "spillr-studio-recent-templates";
 
-// Temporary preview access state.
-// Replace with verified Diamond entitlement when backend is connected.
-const HAS_DIAMOND_ACCESS = false;
-
 function getInitialRecent() {
   try {
     const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
 
     return [
       ...new Set(
-        saved.filter((id) =>
-          templates.some((template) => template.id === id && !template.premium),
-        ),
+        saved.filter((id) => templates.some((template) => template.id === id)),
       ),
     ].slice(0, 2);
   } catch {
@@ -341,8 +335,8 @@ function drawTemplate(ctx, template, nickname, link) {
   ctx.fillText("Your words. Their honesty.", width / 2, 1810);
 }
 
-function TemplateTile({ template, selected, onClick }) {
-  const locked = template.premium && !HAS_DIAMOND_ACCESS;
+function TemplateTile({ template, selected, onClick, hasDiamondAccess }) {
+  const locked = template.premium && !hasDiamondAccess;
 
   return (
     <button
@@ -445,6 +439,48 @@ function TemplateTile({ template, selected, onClick }) {
 export default function StatusCard() {
   const canvasRef = useRef(null);
 
+  const [hasDiamondAccess, setHasDiamondAccess] = useState(false);
+  const [accessLoading, setAccessLoading] = useState(true);
+
+  useEffect(() => {
+    const controller = new AbortController();
+
+    async function loadDiamondAccess() {
+      try {
+        const response = await fetch("/api/developer-access", {
+          method: "GET",
+          credentials: "same-origin",
+          cache: "no-store",
+          headers: {
+            Accept: "application/json",
+          },
+          signal: controller.signal,
+        });
+
+        const result = await response.json().catch(() => null);
+
+        if (!response.ok || result?.success !== true) {
+          throw new Error("Unable to retrieve Diamond access.");
+        }
+
+        setHasDiamondAccess(result.access?.hasAccess === true);
+      } catch (error) {
+        if (error.name !== "AbortError") {
+          console.error("[Spillr Status Studio]", error.message);
+          setHasDiamondAccess(false);
+        }
+      } finally {
+        if (!controller.signal.aborted) {
+          setAccessLoading(false);
+        }
+      }
+    }
+
+    loadDiamondAccess();
+
+    return () => controller.abort();
+  }, []);
+
   const [selectedId, setSelectedId] = useState("classic-dark");
   const [recentIds, setRecentIds] = useState(getInitialRecent);
   const [galleryOpen, setGalleryOpen] = useState(false);
@@ -481,7 +517,7 @@ export default function StatusCard() {
   }
 
   function selectTemplate(template) {
-    if (template.premium && !HAS_DIAMOND_ACCESS) {
+    if (template.premium && !hasDiamondAccess) {
       openDiamond(template.name);
       return;
     }
@@ -506,7 +542,7 @@ export default function StatusCard() {
   }
 
   function handleDownload() {
-    if (selectedTemplate.premium && !HAS_DIAMOND_ACCESS) {
+    if (selectedTemplate.premium && !hasDiamondAccess) {
       openDiamond(selectedTemplate.name);
       return;
     }
@@ -587,6 +623,7 @@ export default function StatusCard() {
                 template={template}
                 selected={selectedId === template.id}
                 onClick={() => selectTemplate(template)}
+                hasDiamondAccess={hasDiamondAccess}
               />
             ))}
           </div>
@@ -877,6 +914,7 @@ export default function StatusCard() {
                     key={template.id}
                     template={template}
                     selected={selectedId === template.id}
+                    hasDiamondAccess={hasDiamondAccess}
                     onClick={() => selectTemplate(template)}
                   />
                 ))}
