@@ -58,7 +58,7 @@ export default function InboxDashboard() {
   const [diamondAccess, setDiamondAccess] = useState(null);
   const [activeDiamondSlide, setActiveDiamondSlide] = useState(0);
   const [showDiamondCountdown, setShowDiamondCountdown] = useState(false);
-  const [currentTime, setCurrentTime] = useState(Date.now());
+  const [currentTime, setCurrentTime] = useState(0);
 
   const touchStartX = useRef(null);
 
@@ -180,7 +180,9 @@ export default function InboxDashboard() {
     : null;
 
   const hasValidExpiry =
-    Number.isFinite(diamondExpiry) && diamondExpiry > currentTime;
+    currentTime > 0 &&
+    Number.isFinite(diamondExpiry) &&
+    diamondExpiry > currentTime;
 
   const hasDiamondAccess =
     diamondAccess?.hasAccess === true && (!diamondExpiry || hasValidExpiry);
@@ -202,14 +204,12 @@ export default function InboxDashboard() {
   }, []);
 
   useEffect(() => {
-    if (!hasValidExpiry) return;
-
     const interval = window.setInterval(() => {
       setCurrentTime(Date.now());
     }, 1000);
 
     return () => window.clearInterval(interval);
-  }, [hasValidExpiry]);
+  }, []);
 
   function changeDiamondSlide(direction) {
     setActiveDiamondSlide((current) => (current + direction + 3) % 3);
